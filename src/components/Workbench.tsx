@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isHost } from '../types';
 import type { CliSession, NetworkState } from '../types';
-import { cloneState, createSessions, executeCommand, testPing } from '../lib/network';
+import { cloneState, createSessions, testPing } from '../lib/network';
+import { executeCommand } from '../lib/cli';
 import TopologyPanel, { type PingPulse, type PingToast } from './Topology';
 import TerminalPanel from './Terminal';
 

@@ -167,7 +167,7 @@ export default function TerminalPanel({
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Tapez une commande… (help)"
+            placeholder="Tapez une commande… (en, conf t, sh run, ? pour l’aide)"
             aria-label={`Commande pour ${device.hostname}`}
             autoCapitalize="off"
             autoCorrect="off"

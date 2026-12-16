@@ -6,10 +6,14 @@ import {
   CircleHelp,
   Clock,
   Layers,
+  ShieldAlert,
   Target,
   Trophy,
+  Wrench,
 } from 'lucide-react';
 import { labs } from '../data/labs';
+import { tickets } from '../data/tickets';
+import { cyberRooms, totalCyberPoints } from '../data/cyber';
 import type { Lab } from '../types';
 import { DifficultyBadge } from '../components/LabCard';
 import { useProgress } from '../lib/progress';
@@ -47,15 +51,35 @@ function PathLabStep({ lab, index }: PathLabStepProps) {
   );
 }
 
+function labIds(ids: string[]): Lab[] {
+  return ids
+    .map((id) => labs.find((lab) => lab.id === id))
+    .filter((lab): lab is Lab => Boolean(lab));
+}
+
 export default function Paths() {
-  const { isLabDone, quizBest, quizTotal, quizAttempts, subnetCorrect, subnetAnswered, subnetBestStreak } =
-    useProgress();
+  const {
+    isLabDone,
+    isTicketDone,
+    isCyberRoomDone,
+    quizBest,
+    quizTotal,
+    quizAttempts,
+    subnetCorrect,
+    subnetAnswered,
+    subnetBestStreak,
+  } = useProgress();
 
   const completed = labs.filter((lab) => isLabDone(lab.id)).length;
   const percent = Math.round((completed / labs.length) * 100);
   const nextLab = labs.find((lab) => !isLabDone(lab.id)) ?? labs[0];
   const allLabsDone = completed === labs.length;
   const subnetAccuracy = subnetAnswered > 0 ? Math.round((subnetCorrect / subnetAnswered) * 100) : 0;
+  const ticketsDone = tickets.filter((ticket) => isTicketDone(ticket.id)).length;
+  const cyberDone = cyberRooms.filter((room) => isCyberRoomDone(room.id)).length;
+  const cyberEarned = cyberRooms
+    .filter((room) => isCyberRoomDone(room.id))
+    .reduce((sum, room) => sum + room.points, 0);
 
   return (
     <div className="page paths-page">
@@ -64,9 +88,9 @@ export default function Paths() {
           <span className="eyebrow">Parcours conseillé</span>
           <h1>Du premier VLAN au dépannage.</h1>
           <p>
-            Une feuille de route simple : comprendre l'adressage, maîtriser les commutateurs,
-            apprendre à router, puis diagnostiquer. Chaque étape est indépendante et toujours
-            gratuite.
+            Une feuille de route simple : comprendre l’adressage, maîtriser les commutateurs,
+            apprendre à router, filtrer, dépanner des incidents réels puis s’entraîner en
+            cybersécurité. Chaque étape est indépendante et toujours gratuite.
           </p>
         </div>
         <div className="paths-head-card">
@@ -90,7 +114,9 @@ export default function Paths() {
             <Trophy size={17} />
           </span>
           <div>
-            <strong>{completed} / {labs.length}</strong>
+            <strong>
+              {completed} / {labs.length}
+            </strong>
             <span>labs terminés</span>
           </div>
         </div>
@@ -177,18 +203,16 @@ export default function Paths() {
           <div className="path-module-content">
             <div className="path-module-head">
               <span className="eyebrow">Niveau 2</span>
-              <h2>Commutateurs & VLAN</h2>
+              <h2>Commutateurs &amp; VLAN</h2>
               <p>
-                Isolez des services, faites traverser plusieurs VLAN sur un trunk, puis dépannez un
-                port égaré.
+                Isolez des services, faites traverser plusieurs VLAN sur un trunk et mettez en
+                service un commutateur neuf.
               </p>
             </div>
             <div className="path-steps">
-              {labs
-                .filter((lab) => ['isolation-vlan', 'trunk-8021q', 'depannage-vlan'].includes(lab.id))
-                .map((lab, index) => (
-                  <PathLabStep lab={lab} index={index} key={lab.id} />
-                ))}
+              {labIds(['isolation-vlan', 'trunk-8021q', 'mise-en-service']).map((lab, index) => (
+                <PathLabStep lab={lab} index={index} key={lab.id} />
+              ))}
             </div>
           </div>
         </section>
@@ -200,19 +224,17 @@ export default function Paths() {
           </div>
           <div className="path-module-content">
             <div className="path-module-head">
-              <span className="eyebrow">Niveau 3</span>
-              <h2>Routage IP</h2>
+              <span className="eyebrow">Niveau 2 · Dépannage</span>
+              <h2>Réparer un réseau commuté</h2>
               <p>
-                Reliez deux sites, puis comprenez pourquoi un ping a besoin d'une route à l'aller
-                comme au retour.
+                Un port égaré, un VLAN oublié sur un trunk, un site à raccorder : diagnostiquez et
+                corrigez sans interrompre le service.
               </p>
             </div>
             <div className="path-steps">
-              {labs
-                .filter((lab) => ['routage-statique', 'route-retour'].includes(lab.id))
-                .map((lab, index) => (
-                  <PathLabStep lab={lab} index={index} key={lab.id} />
-                ))}
+              {labIds(['depannage-vlan', 'trunk-repair', 'capstone-switch']).map((lab, index) => (
+                <PathLabStep lab={lab} index={index} key={lab.id} />
+              ))}
             </div>
           </div>
         </section>
@@ -220,6 +242,105 @@ export default function Paths() {
         <section className="path-module">
           <div className="path-module-rail">
             <span className="path-module-number">04</span>
+            <span className="path-module-line" />
+          </div>
+          <div className="path-module-content">
+            <div className="path-module-head">
+              <span className="eyebrow">Niveau 3</span>
+              <h2>Routage IP</h2>
+              <p>
+                Reliez deux sites, comprenez la route de retour, sortez vers Internet avec une route
+                par défaut et corrigez un mauvais masque.
+              </p>
+            </div>
+            <div className="path-steps">
+              {labIds(['routage-statique', 'route-retour', 'route-defaut', 'depannage-masque']).map((lab, index) => (
+                <PathLabStep lab={lab} index={index} key={lab.id} />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="path-module">
+          <div className="path-module-rail">
+            <span className="path-module-number">05</span>
+            <span className="path-module-line" />
+          </div>
+          <div className="path-module-content">
+            <div className="path-module-head">
+              <span className="eyebrow">Sécurité réseau</span>
+              <h2>Filtrer et protéger les accès</h2>
+              <p>
+                Restreignez les adresses MAC autorisées, écrivez des ACL standard et étendues, et
+                vérifiez qu’elles bloquent uniquement ce qu’il faut.
+              </p>
+            </div>
+            <div className="path-steps">
+              {labIds(['port-security', 'acl-standard', 'acl-etendue']).map((lab, index) => (
+                <PathLabStep lab={lab} index={index} key={lab.id} />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="path-module">
+          <div className="path-module-rail">
+            <span className="path-module-number">06</span>
+            <span className="path-module-line" />
+          </div>
+          <div className="path-module-content">
+            <div className="path-module-head">
+              <span className="eyebrow">Terrain &amp; enquête</span>
+              <h2>Dépannage entreprise &amp; cybersécurité</h2>
+              <p>
+                Passez de l’autre côté du helpdesk avec des tickets réalistes, puis menez l’enquête
+                dans des salles cybersécurité guidées.
+              </p>
+            </div>
+            <div className="path-tools">
+              <Link to="/depannage" className="path-step path-tool-step">
+                <span className={`path-step-bullet ${ticketsDone > 0 ? 'is-done' : ''}`}>
+                  {ticketsDone > 0 ? <Check size={15} strokeWidth={3} /> : <Wrench size={16} />}
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">{tickets.length} tickets d’entreprise</span>
+                  <h4>Dépannage entreprise</h4>
+                  <p>
+                    Port coupé, VLAN oublié, ACL trop large, route de retour manquante : traitez des
+                    incidents réels avec leur impact métier.
+                    {ticketsDone > 0
+                      ? ` ${ticketsDone}/${tickets.length} incidents résolus.`
+                      : ' Aucun ticket traité pour le moment.'}
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+              <Link to="/cybersecurite" className="path-step path-tool-step">
+                <span className={`path-step-bullet ${cyberDone > 0 ? 'is-done' : ''}`}>
+                  {cyberDone > 0 ? <Check size={15} strokeWidth={3} /> : <ShieldAlert size={16} />}
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">
+                    {cyberRooms.length} salles · {totalCyberPoints()} pts
+                  </span>
+                  <h4>Cybersécurité</h4>
+                  <p>
+                    Reconnaissance, clé exposée, portail vulnérable, analyse de journaux : capturez
+                    des flags dans un environnement simulé.
+                    {cyberDone > 0
+                      ? ` ${cyberDone}/${cyberRooms.length} salles terminées · ${cyberEarned} pts.`
+                      : ' Aucune salle terminée pour le moment.'}
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <section className="path-module">
+          <div className="path-module-rail">
+            <span className="path-module-number">07</span>
             <span className="path-module-line last" />
           </div>
           <div className="path-module-content">

@@ -1,18 +1,17 @@
 import { isHost } from '../types';
 import type {
+  AccessList,
+  AclEndpoint,
+  AclEntry,
   CliSession,
-  CommandEffect,
-  CommandResult,
   Device,
   InterfaceConfig,
   NetworkState,
   PingFailCode,
   PingResult,
-  StaticRoute,
   TerminalLine,
-  Tone,
 } from '../types';
-import { intToIp, ipToInt, maskFromPrefix, prefixFromMask, sameSubnet } from './subnet';
+import { intToIp, ipToInt, prefixFromMask, sameSubnet } from './subnet';
 
 /* -------------------------------------------------------------------------- */
 /*  Utilitaires d'état                                                        */
@@ -20,6 +19,17 @@ import { intToIp, ipToInt, maskFromPrefix, prefixFromMask, sameSubnet } from './
 
 export function cloneState(state: NetworkState): NetworkState {
   return JSON.parse(JSON.stringify(state)) as NetworkState;
+}
+
+/** Adresse MAC stable et lisible, dérivée d'un identifiant d'équipement. */
+export function macFor(seed: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  const hex = hash.toString(16).padStart(8, '0').toUpperCase();
+  return `5254.${hex.slice(0, 4)}.${hex.slice(4, 8)}`;
 }
 
 export function getVlans(device: Device): { id: number; name: string }[] {
@@ -51,7 +61,7 @@ export function getLinkedPeer(
 }
 
 export function physicalUp(state: NetworkState, device: Device, iface: InterfaceConfig): boolean {
-  if (iface.shutdown) return false;
+  if (iface.shutdown || iface.errDisabled) return false;
   const peer = getLinkedPeer(state, device, iface);
   if (!peer) return false;
   return !peer.iface.shutdown;
@@ -85,9 +95,40 @@ type Delivery = {
   ok: boolean;
   dstDeviceId?: string;
   path: string[];
-  code?: 'no-route' | 'l2' | 'ttl' | 'loop';
+  code?: 'no-route' | 'l2' | 'ttl' | 'loop' | 'acl';
   failedAt?: string;
 };
+
+export function findAccessList(device: Device, name: string): AccessList | undefined {
+  return device.accessLists?.find((acl) => acl.name.toLowerCase() === name.toLowerCase());
+}
+
+function endpointMatches(endpoint: AclEndpoint, ip: string): boolean {
+  if (endpoint.kind === 'any') return true;
+  if (endpoint.kind === 'host') return endpoint.ip === ip;
+  const value = ipToInt(ip);
+  const base = endpoint.ip ? ipToInt(endpoint.ip) : null;
+  const wildcard = endpoint.wildcard ? ipToInt(endpoint.wildcard) : null;
+  if (value === null || base === null || wildcard === null) return false;
+  return ((value & ~wildcard) >>> 0) === ((base & ~wildcard) >>> 0);
+}
+
+/** Le simulateur ne transporte que de l'ICMP echo : seules les règles ip et icmp s'appliquent. */
+function aclEntryMatches(entry: AclEntry, srcIp: string, dstIp: string): boolean {
+  if (entry.protocol !== 'ip' && entry.protocol !== 'icmp') return false;
+  if (!endpointMatches(entry.source, srcIp)) return false;
+  if (entry.dest && !endpointMatches(entry.dest, dstIp)) return false;
+  return true;
+}
+
+export function aclAllows(device: Device, aclName: string, srcIp: string, dstIp: string): boolean {
+  const acl = findAccessList(device, aclName);
+  if (!acl) return true;
+  for (const entry of acl.entries) {
+    if (aclEntryMatches(entry, srcIp, dstIp)) return entry.action === 'permit';
+  }
+  return false;
+}
 
 function findRoute(device: Device, dstIp: string): RouteChoice | null {
   const active = device.interfaces.filter((iface) => iface.ip && iface.mask && !iface.shutdown);
@@ -244,9 +285,18 @@ function routePacket(
   dstIp: string,
   ttl: number,
   visited: Set<string>,
+  srcIp: string,
+  ingressIfaceName?: string,
 ): Delivery {
   const device = state.devices[deviceId];
   if (!device) return { ok: false, path: [deviceId], code: 'l2', failedAt: deviceId };
+
+  if (device.kind === 'router' && ingressIfaceName) {
+    const ingress = device.interfaces.find((iface) => iface.name === ingressIfaceName);
+    if (ingress?.aclIn && !aclAllows(device, ingress.aclIn, srcIp, dstIp)) {
+      return { ok: false, path: [deviceId], code: 'acl', failedAt: deviceId };
+    }
+  }
 
   if (device.interfaces.some((iface) => iface.ip === dstIp && !iface.shutdown)) {
     return { ok: true, dstDeviceId: deviceId, path: [deviceId] };
@@ -265,11 +315,20 @@ function routePacket(
   const route = findRoute(device, dstIp);
   if (!route) return { ok: false, path: [deviceId], code: 'no-route', failedAt: deviceId };
 
+  if (route.egressIface.aclOut && !aclAllows(device, route.egressIface.aclOut, srcIp, dstIp)) {
+    return { ok: false, path: [deviceId], code: 'acl', failedAt: deviceId };
+  }
+
   const hit = deliverFrameTo(state, device, route.egressIface, null, route.nextHopIp);
   if (!hit) return { ok: false, path: [deviceId], code: 'l2', failedAt: deviceId };
 
   const nextDevice = hit.device;
   if (nextDevice.interfaces.some((iface) => iface.ip === dstIp && !iface.shutdown)) {
+    if (nextDevice.kind === 'router') {
+      if (hit.iface.aclIn && !aclAllows(nextDevice, hit.iface.aclIn, srcIp, dstIp)) {
+        return { ok: false, path: [deviceId, nextDevice.id], code: 'acl', failedAt: nextDevice.id };
+      }
+    }
     return { ok: true, dstDeviceId: nextDevice.id, path: [deviceId, nextDevice.id] };
   }
 
@@ -277,13 +336,13 @@ function routePacket(
     return { ok: false, path: [deviceId, nextDevice.id], code: 'l2', failedAt: nextDevice.id };
   }
 
-  const rest = routePacket(state, nextDevice.id, dstIp, ttl - 1, visited);
+  const rest = routePacket(state, nextDevice.id, dstIp, ttl - 1, visited, srcIp, hit.iface.name);
   return { ...rest, path: [deviceId, ...rest.path] };
 }
 
 function explainFailure(
   state: NetworkState,
-  code: 'no-route' | 'l2' | 'ttl' | 'loop',
+  code: 'no-route' | 'l2' | 'ttl' | 'loop' | 'acl',
   failedAt: string | undefined,
   dstIp: string,
 ): string {
@@ -305,6 +364,8 @@ function explainFailure(
       return 'Le TTL expire : une boucle de routage est probable.';
     case 'loop':
       return 'Boucle de routage détectée : paquet abandonné.';
+    case 'acl':
+      return `Une ACL bloque le trafic sur ${name} : le paquet est filtré avant sa destination.`;
   }
 }
 
@@ -417,7 +478,7 @@ export function testPing(state: NetworkState, sourceDeviceId: string, dstIpInput
 
   const names = (ids: string[]) => ids.map((id) => state.devices[id]?.name ?? id);
 
-  const request = routePacket(state, source.id, dstIp, 16, new Set<string>());
+  const request = routePacket(state, source.id, dstIp, 16, new Set<string>(), srcIp);
   if (!request.ok) {
     const code = request.code ?? 'no-route';
     return {
@@ -433,18 +494,28 @@ export function testPing(state: NetworkState, sourceDeviceId: string, dstIpInput
   }
 
   const destination = state.devices[request.dstDeviceId!];
-  const reply = routePacket(state, destination.id, srcIp, 16, new Set<string>());
+  const reply = routePacket(state, destination.id, srcIp, 16, new Set<string>(), dstIp);
   const combinedPath = [...request.path, ...reply.path];
 
   if (!reply.ok) {
     const code = reply.code ?? 'no-route';
     const reasonCode: PingFailCode =
-      code === 'no-route' ? 'reply-no-route' : code === 'l2' ? 'reply-l2' : code === 'ttl' ? 'reply-ttl' : 'reply-loop';
+      code === 'no-route'
+        ? 'reply-no-route'
+        : code === 'l2'
+          ? 'reply-l2'
+          : code === 'ttl'
+            ? 'reply-ttl'
+            : code === 'acl'
+              ? 'reply-acl'
+              : 'reply-loop';
     let reason: string;
     if (code === 'no-route') {
       reason = `La requête atteint ${destination.name}, mais la réponse ne trouve pas de route de retour vers ${srcIp}.`;
     } else if (code === 'l2') {
       reason = `La requête atteint ${destination.name}, mais la réponse ne revient pas (VLAN, trunk ou passerelle).`;
+    } else if (code === 'acl') {
+      reason = `La requête atteint ${destination.name}, mais une ACL bloque la réponse vers ${srcIp}.`;
     } else {
       reason = `La requête atteint ${destination.name}, mais la réponse se perd : ${explainFailure(state, code, reply.failedAt, srcIp)}`;
     }
@@ -491,8 +562,14 @@ export function getPrompt(device: Device, session: CliSession): string {
       return `${device.hostname}(config)#`;
     case 'interface':
       return `${device.hostname}(config-if)#`;
+    case 'if-range':
+      return `${device.hostname}(config-if-range)#`;
     case 'vlan':
       return `${device.hostname}(config-vlan)#`;
+    case 'acl':
+      return `${device.hostname}(config-${session.ctx?.startsWith('ext:') ? 'ext' : 'std'}-nacl)#`;
+    case 'line':
+      return `${device.hostname}(config-line)#`;
   }
 }
 
@@ -516,11 +593,11 @@ export function createSessions(state: NetworkState): Record<string, CliSession> 
       lines = [
         { text: `Netelier IOS simulé · ${device.hostname}`, tone: 'info' },
         {
-          text: `Tapez 'enable' puis 'configure terminal' pour configurer ${device.kind === 'switch' ? 'le commutateur' : 'le routeur'}.`,
+          text: `Tapez 'en' puis 'conf t' pour configurer ${device.kind === 'switch' ? 'le commutateur' : 'le routeur'} (abréviations acceptées).`,
           tone: 'muted',
         },
         {
-          text: "'help' affiche l'aide · 'show running-config' affiche la configuration.",
+          text: "'help' ou '?' affichent l'aide · 'show running-config' (ou 'sh run') affiche la configuration.",
           tone: 'muted',
         },
       ];
@@ -550,11 +627,12 @@ export function formatPingLines(result: PingResult, targetIp: string): TerminalL
 /* -------------------------------------------------------------------------- */
 
 function portStatus(state: NetworkState, device: Device, iface: InterfaceConfig): string {
+  if (iface.errDisabled) return 'err-disabled';
   if (iface.shutdown) return 'disabled';
   return physicalUp(state, device, iface) ? 'connected' : 'notconnect';
 }
 
-function showVlanBrief(device: Device): TerminalLine[] {
+export function showVlanBrief(device: Device): TerminalLine[] {
   if (device.kind !== 'switch') {
     return [{ text: "% Ce périphérique n'est pas un commutateur : aucune table VLAN.", tone: 'error' }];
   }
@@ -589,7 +667,7 @@ function showVlanBrief(device: Device): TerminalLine[] {
   return lines;
 }
 
-function showInterfacesStatus(state: NetworkState, device: Device): TerminalLine[] {
+export function showInterfacesStatus(state: NetworkState, device: Device): TerminalLine[] {
   const lines: TerminalLine[] = [
     { text: `${'Port'.padEnd(10)}${'Status'.padEnd(13)}${'Vlan'.padEnd(8)}${'Mode'.padEnd(14)}Description` },
   ];
@@ -630,7 +708,7 @@ function allVlanIds(): number[] {
   return Array.from({ length: 4094 }, (_, index) => index + 1);
 }
 
-function showInterfacesTrunk(state: NetworkState, device: Device): TerminalLine[] {
+export function showInterfacesTrunk(state: NetworkState, device: Device): TerminalLine[] {
   if (device.kind !== 'switch') {
     return [{ text: "% Ce périphérique n'est pas un commutateur : aucun trunk.", tone: 'error' }];
   }
@@ -664,30 +742,33 @@ function showInterfacesTrunk(state: NetworkState, device: Device): TerminalLine[
   return lines;
 }
 
-function showIpInterfaceBrief(state: NetworkState, device: Device): TerminalLine[] {
-  if (device.kind === 'switch' && !device.interfaces.some((iface) => iface.ip)) {
-    return [{ text: 'Aucune interface IP configurée (commutateur de niveau 2).', tone: 'muted' }];
-  }
+export function showIpInterfaceBrief(state: NetworkState, device: Device): TerminalLine[] {
   const lines: TerminalLine[] = [
     {
-      text: `${'Interface'.padEnd(12)}${'IP-Address'.padEnd(16)}${'OK?'.padEnd(5)}${'Method'.padEnd(8)}${'Status'.padEnd(22)}Protocol`,
+      text: `${'Interface'.padEnd(17)}${'IP-Address'.padEnd(16)}${'OK?'.padEnd(5)}${'Method'.padEnd(8)}${'Status'.padEnd(22)}Protocol`,
     },
   ];
+  if (device.kind === 'switch' && !device.interfaces.some((iface) => iface.ip)) {
+    lines.push({
+      text: `${'Vlan1'.padEnd(17)}${'unassigned'.padEnd(16)}${'YES'.padEnd(5)}${'unset'.padEnd(8)}${'administratively down'.padEnd(22)}down`,
+    });
+    return lines;
+  }
   for (const iface of device.interfaces) {
     const hasIp = Boolean(iface.ip);
     let status: string;
-    if (iface.shutdown) status = 'administratively down';
+    if (iface.shutdown || iface.errDisabled) status = 'administratively down';
     else if (physicalUp(state, device, iface)) status = 'up';
     else status = 'down';
     const protocol = status === 'up' ? 'up' : 'down';
     lines.push({
-      text: `${iface.name.padEnd(12)}${(iface.ip ?? 'unassigned').padEnd(16)}${(hasIp ? 'YES' : 'NO').padEnd(5)}${(hasIp ? 'manual' : 'unset').padEnd(8)}${status.padEnd(22)}${protocol}`,
+      text: `${iface.name.padEnd(17)}${(iface.ip ?? 'unassigned').padEnd(16)}${(hasIp ? 'YES' : 'NO').padEnd(5)}${(hasIp ? 'manual' : 'unset').padEnd(8)}${status.padEnd(22)}${protocol}`,
     });
   }
   return lines;
 }
 
-function showIpRoute(device: Device): TerminalLine[] {
+export function showIpRoute(device: Device): TerminalLine[] {
   if (device.kind !== 'router') {
     return [{ text: "% Ce périphérique n'est pas un routeur : aucune table de routage IP.", tone: 'error' }];
   }
@@ -733,821 +814,385 @@ function showIpRoute(device: Device): TerminalLine[] {
   return lines;
 }
 
-function showRunningConfig(device: Device): TerminalLine[] {
-  const lines: TerminalLine[] = [{ text: `hostname ${device.hostname}` }];
-  const vlans = getVlans(device)
-    .filter((vlan) => vlan.id !== 1)
-    .sort((a, b) => a.id - b.id);
+function secretDisplay(value: string): string {
+  let hash = 5381;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash * 33) ^ value.charCodeAt(index)) >>> 0;
+  }
+  const hex = hash.toString(16).padStart(8, '0');
+  return `5 $1$N3tL$${hex}${hex}${hex.slice(0, 6)}`;
+}
 
-  if (device.kind === 'switch' && vlans.length > 0) {
-    lines.push({ text: '!' });
-    for (const vlan of vlans) {
-      lines.push({ text: `vlan ${vlan.id}` });
-      lines.push({ text: ` name ${vlan.name}` });
+function passwordDisplay(value: string, encrypted: boolean): string {
+  if (!encrypted) return value;
+  return `7 ${secretDisplay(value).slice(2, 18)}`;
+}
+
+function aclEndpointText(endpoint: AclEndpoint): string {
+  let text: string;
+  if (endpoint.kind === 'any') text = 'any';
+  else if (endpoint.kind === 'host') text = `host ${endpoint.ip}`;
+  else text = `${endpoint.ip} ${endpoint.wildcard}`;
+  if (endpoint.port) text += ` eq ${endpoint.port}`;
+  return text;
+}
+
+export function formatAclEntry(entry: AclEntry, prefix = ' '): string {
+  const destination = entry.dest ? ` ${aclEndpointText(entry.dest)}` : '';
+  return `${prefix}${entry.seq} ${entry.action} ${entry.protocol} ${aclEndpointText(entry.source)}${destination}`;
+}
+
+export function serializeRunningConfig(device: Device): string[] {
+  const lines: string[] = [`hostname ${device.hostname}`];
+
+  if (device.enableSecret) {
+    lines.push('!', `enable secret ${secretDisplay(device.enableSecret)}`);
+  }
+  if (device.passwordEncryption) lines.push('service password-encryption');
+  if (device.domainName) lines.push(`ip domain-name ${device.domainName}`);
+  if (device.defaultGateway) lines.push(`ip default-gateway ${device.defaultGateway}`);
+  if (device.banner) {
+    lines.push('!', 'banner motd ^C', device.banner, '^C');
+  }
+  if (device.users && device.users.length > 0) {
+    lines.push('!');
+    for (const user of device.users) {
+      lines.push(`username ${user.name} secret 5 ${secretDisplay(user.secret).slice(2)}`);
     }
   }
 
+  const vlans = getVlans(device)
+    .filter((vlan) => vlan.id !== 1)
+    .sort((a, b) => a.id - b.id);
+  if (device.kind === 'switch' && vlans.length > 0) {
+    lines.push('!');
+    for (const vlan of vlans) {
+      lines.push(`vlan ${vlan.id}`, ` name ${vlan.name}`, '!');
+    }
+    if (lines[lines.length - 1] === '!') lines.pop();
+  }
+
   for (const iface of device.interfaces) {
-    lines.push({ text: '!' });
-    lines.push({ text: `interface ${iface.name}` });
-    if (iface.description) lines.push({ text: ` description ${iface.description}` });
+    lines.push('!', `interface ${iface.name}`);
+    if (iface.description) lines.push(` description ${iface.description}`);
 
     if (device.kind === 'router') {
-      if (iface.ip && iface.mask) lines.push({ text: ` ip address ${iface.ip} ${iface.mask}` });
-      lines.push({ text: iface.shutdown ? ' shutdown' : ' no shutdown' });
+      if (iface.ip && iface.mask) lines.push(` ip address ${iface.ip} ${iface.mask}`);
     } else {
       if (iface.mode === 'trunk') {
-        lines.push({ text: ' switchport mode trunk' });
+        lines.push(' switchport mode trunk');
         if (iface.trunkAllowed != null) {
-          lines.push({ text: ` switchport trunk allowed vlan ${compressVlanRanges(iface.trunkAllowed)}` });
+          lines.push(` switchport trunk allowed vlan ${compressVlanRanges(iface.trunkAllowed)}`);
         }
         if (iface.nativeVlan != null && iface.nativeVlan !== 1) {
-          lines.push({ text: ` switchport trunk native vlan ${iface.nativeVlan}` });
+          lines.push(` switchport trunk native vlan ${iface.nativeVlan}`);
         }
       } else {
-        if (iface.mode === 'access') lines.push({ text: ' switchport mode access' });
+        if (iface.mode === 'access') lines.push(' switchport mode access');
         if (iface.mode === 'access' || (iface.accessVlan ?? 1) !== 1) {
-          lines.push({ text: ` switchport access vlan ${iface.accessVlan ?? 1}` });
+          lines.push(` switchport access vlan ${iface.accessVlan ?? 1}`);
         }
       }
-      if (iface.shutdown) lines.push({ text: ' shutdown' });
+      if (iface.portSecurity?.enabled) {
+        const ps = iface.portSecurity;
+        lines.push(' switchport port-security');
+        if (ps.max !== 1) lines.push(` switchport port-security maximum ${ps.max}`);
+        if (ps.violation !== 'shutdown') lines.push(` switchport port-security violation ${ps.violation}`);
+        if (ps.sticky) lines.push(' switchport port-security mac-address sticky');
+      }
+      if (iface.portfast) lines.push(' spanning-tree portfast');
     }
+
+    if (iface.aclIn) lines.push(` ip access-group ${iface.aclIn} in`);
+    if (iface.aclOut) lines.push(` ip access-group ${iface.aclOut} out`);
+    if (iface.duplex && iface.duplex !== 'auto') lines.push(` duplex ${iface.duplex}`);
+    if (iface.speed && iface.speed !== 'auto') lines.push(` speed ${iface.speed}`);
+    if (iface.shutdown) lines.push(' shutdown');
   }
 
   const routes = device.routes ?? [];
   if (routes.length > 0) {
-    lines.push({ text: '!' });
+    lines.push('!');
     for (const route of routes) {
-      lines.push({ text: `ip route ${route.network} ${route.mask} ${route.nextHop}` });
+      lines.push(`ip route ${route.network} ${route.mask} ${route.nextHop}`);
     }
   }
 
+  const acls = device.accessLists ?? [];
+  if (acls.length > 0) {
+    for (const acl of acls) {
+      lines.push('!', `ip access-list ${acl.type} ${acl.name}`);
+      for (const entry of acl.entries) lines.push(formatAclEntry(entry));
+    }
+  }
+
+  if (device.console?.password || device.console?.login) {
+    lines.push('!', 'line console 0');
+    if (device.console.password) lines.push(` password ${passwordDisplay(device.console.password, Boolean(device.passwordEncryption))}`);
+    if (device.console.login) lines.push(' login');
+  }
+  if (device.vty?.password || device.vty?.login) {
+    lines.push('!', 'line vty 0 15');
+    if (device.vty.password) lines.push(` password ${passwordDisplay(device.vty.password, Boolean(device.passwordEncryption))}`);
+    if (device.vty.login) lines.push(' login');
+  }
+
+  lines.push('!', 'end');
   return lines;
 }
 
-function showOutput(rest: string, state: NetworkState, device: Device): TerminalLine[] {
-  if (/^(vlan brief|vlan br|vlan)$/.test(rest)) return showVlanBrief(device);
-  if (/^(interfaces? status|int status|int stat)$/.test(rest)) return showInterfacesStatus(state, device);
-  if (/^(interfaces? trunk|int trunk)$/.test(rest)) return showInterfacesTrunk(state, device);
-  if (/^ip (interface brief|int brief|int br|interface)$/.test(rest)) return showIpInterfaceBrief(state, device);
-  if (/^(ip route|ip ro)$/.test(rest)) return showIpRoute(device);
-  if (/^(running-config|run|running|run-config)$/.test(rest)) return showRunningConfig(device);
-  if (/^version$/.test(rest)) {
-    return [
-      { text: 'Netelier IOS simulé, version 1.0' },
-      { text: `Matériel simulé : ${device.kind === 'switch' ? 'commutateur' : 'routeur'} ${device.name}` },
-    ];
-  }
-  const hint =
-    device.kind === 'switch'
-      ? 'show vlan brief, show interfaces trunk, show interfaces status, show running-config'
-      : 'show ip route, show ip interface brief, show running-config';
-  return [{ text: `% Commande show non reconnue. Essayez : ${hint}.`, tone: 'error' }];
+export function showRunningConfig(device: Device): TerminalLine[] {
+  return serializeRunningConfig(device).map((text) => ({ text }));
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Aide                                                                      */
-/* -------------------------------------------------------------------------- */
+export function showStartupConfig(device: Device): TerminalLine[] {
+  if (!device.startupConfig) {
+    return [{ text: 'startup-config is not present', tone: 'warn' }];
+  }
+  return device.startupConfig.split('\n').map((text) => ({ text }));
+}
 
-function helpLines(device: Device, session: CliSession): TerminalLine[] {
+export function showInterfacesDetailed(state: NetworkState, device: Device, ifaceName?: string): TerminalLine[] {
+  const list = ifaceName ? device.interfaces.filter((iface) => iface.name === ifaceName) : device.interfaces;
+  if (list.length === 0) {
+    return [{ text: `% Interface introuvable. Essayez : ${device.interfaces.map((iface) => iface.name).join(', ')}.`, tone: 'error' }];
+  }
   const lines: TerminalLine[] = [];
-  const add = (command: string, description: string) => {
-    lines.push({ text: `  ${command.padEnd(46)} ${description}` });
-  };
+  list.forEach((iface, index) => {
+    if (index > 0) lines.push({ text: '' });
+    const adminUp = !iface.shutdown && !iface.errDisabled;
+    const linkUp = physicalUp(state, device, iface);
+    const status = iface.errDisabled ? 'err-disabled' : adminUp ? (linkUp ? 'up' : 'down') : 'administratively down';
+    lines.push({
+      text: `${iface.name} is ${status}, line protocol is ${linkUp ? 'up' : 'down'}${iface.errDisabled ? ' (err-disabled)' : ''}`,
+      tone: linkUp ? 'ok' : 'warn',
+    });
+    lines.push({ text: `  Hardware is ${device.kind === 'switch' ? 'C2960-24TT' : 'ISR4331'}, address is ${macFor(device.id)} (bia ${macFor(device.id)})` });
+    if (iface.description) lines.push({ text: `  Description: ${iface.description}` });
+    if (iface.ip && iface.mask) {
+      lines.push({ text: `  Internet address is ${iface.ip}/${prefixFromMask(iface.mask) ?? 0}` });
+    }
+    lines.push({ text: '  MTU 1500 bytes, BW 100000 Kbit/sec, DLY 10 usec,' });
+    if (device.kind === 'switch') {
+      lines.push({
+        text: `  ${iface.duplex && iface.duplex !== 'auto' ? iface.duplex : 'Auto-duplex'}, ${iface.speed && iface.speed !== 'auto' ? `${iface.speed}Mb/s` : 'Auto-speed'}, media type is 10/100BaseTX`,
+      });
+      if (iface.mode === 'trunk') {
+        lines.push({ text: `  Trunking Native Mode VLAN: ${iface.nativeVlan ?? 1} (default)` });
+        lines.push({ text: `  Trunking VLANs Enabled: ${iface.trunkAllowed == null ? 'ALL' : compressVlanRanges(iface.trunkAllowed)}` });
+      } else {
+        lines.push({ text: `  Access Mode VLAN: ${iface.accessVlan ?? 1} (${getVlans(device).find((vlan) => vlan.id === (iface.accessVlan ?? 1))?.name ?? 'default'})` });
+      }
+      if (iface.portSecurity?.enabled) {
+        lines.push({ text: `  Port Security: Enabled, Max MAC: ${iface.portSecurity.max}, Violation: ${iface.portSecurity.violation}` });
+      }
+    } else {
+      lines.push({ text: `  ${iface.duplex && iface.duplex !== 'auto' ? iface.duplex : 'Auto-duplex'}, ${iface.speed && iface.speed !== 'auto' ? `${iface.speed}Mb/s` : 'Auto-speed'}, media type is RJ45` });
+    }
+    if (iface.aclIn) lines.push({ text: `  Inbound access list: ${iface.aclIn}` });
+    if (iface.aclOut) lines.push({ text: `  Outgoing access list: ${iface.aclOut}` });
+  });
+  return lines;
+}
 
-  if (isHost(device)) {
-    lines.push({ text: 'Commandes disponibles :', tone: 'info' });
-    add('ipconfig', 'afficher IP, masque et passerelle');
-    add('ping <ip | nom>', 'tester la connectivité (5 paquets)');
-    add('clear', 'effacer la console');
-    add('help', 'afficher cette aide');
+export function showMacAddressTable(state: NetworkState, device: Device): TerminalLine[] {
+  if (device.kind !== 'switch') {
+    return [{ text: "% Ce périphérique n'est pas un commutateur : aucune table d'adresses MAC.", tone: 'error' }];
+  }
+  const entries: { vlan: number; mac: string; port: string }[] = [];
+  for (const vlan of getVlans(device).map((item) => item.id)) {
+    const visited = new Set<string>([device.id]);
+    const queue: { sw: Device; firstPort: string }[] = [{ sw: device, firstPort: '' }];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const port of current.sw.interfaces) {
+        if (port.shutdown || port.errDisabled || !port.link) continue;
+        const peer = getLinkedPeer(state, current.sw, port);
+        if (!peer || peer.iface.shutdown || peer.iface.errDisabled) continue;
+        if (port.mode !== 'trunk') {
+          if ((port.accessVlan ?? 1) !== vlan || !getVlans(current.sw).some((item) => item.id === vlan)) continue;
+          if (isHost(peer.device)) {
+            const mac = macFor(peer.device.id);
+            const firstPort = current.sw.id === device.id ? port.name : current.firstPort;
+            if (!entries.some((entry) => entry.vlan === vlan && entry.mac === mac && entry.port === firstPort)) {
+              entries.push({ vlan, mac, port: firstPort });
+            }
+          }
+          continue;
+        }
+        if (peer.device.kind !== 'switch') continue;
+        if (!trunkPermits(port, vlan) || !trunkPermits(peer.iface, vlan)) continue;
+        if (!getVlans(peer.device).some((item) => item.id === vlan)) continue;
+        if (visited.has(peer.device.id)) continue;
+        visited.add(peer.device.id);
+        queue.push({ sw: peer.device, firstPort: current.sw.id === device.id ? port.name : current.firstPort });
+      }
+    }
+  }
+  entries.sort((a, b) => a.vlan - b.vlan || a.mac.localeCompare(b.mac));
+  const lines: TerminalLine[] = [
+    { text: '          Mac Address Table' },
+    { text: '-------------------------------------------' },
+    { text: '' },
+    { text: `${'Vlan'.padEnd(8)}${'Mac Address'.padEnd(20)}${'Type'.padEnd(12)}Ports` },
+    { text: `${'----'.padEnd(8)}${'-----------'.padEnd(20)}${'--------'.padEnd(12)}-----` },
+  ];
+  if (entries.length === 0) lines.push({ text: 'Aucune adresse MAC apprise.', tone: 'muted' });
+  for (const entry of entries) {
+    lines.push({ text: `${String(entry.vlan).padEnd(8)}${entry.mac.padEnd(20)}${'DYNAMIC'.padEnd(12)}${entry.port}` });
+  }
+  lines.push({ text: '' }, { text: `Total Mac Addresses for this criterion: ${entries.length}` });
+  return lines;
+}
+
+export function showSpanningTree(state: NetworkState, device: Device, brief: boolean): TerminalLine[] {
+  if (device.kind !== 'switch') {
+    return [{ text: "% Ce périphérique n'est pas un commutateur : pas de spanning-tree.", tone: 'error' }];
+  }
+  const lines: TerminalLine[] = [];
+  const vlans = getVlans(device).map((item) => item.id).sort((a, b) => a - b);
+  vlans.forEach((vlan, vlanIndex) => {
+    if (vlanIndex > 0) lines.push({ text: '' });
+    const priority = 32768 + vlan;
+    if (!brief) {
+      lines.push({ text: `VLAN${String(vlan).padStart(4, '0')}` });
+      lines.push({ text: '  Spanning tree enabled protocol ieee' });
+      lines.push({ text: `  Root ID    Priority    ${priority}` });
+      lines.push({ text: `             Address     ${macFor(device.id)}` });
+      lines.push({ text: '             This bridge is the root' });
+      lines.push({ text: '             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec' });
+      lines.push({ text: '' });
+      lines.push({ text: `  Bridge ID  Priority    ${priority}  (priority 32768 sys-id-ext ${vlan})` });
+      lines.push({ text: `             Address     ${macFor(device.id)}` });
+      lines.push({ text: '             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec' });
+      lines.push({ text: '             Aging Time  20' });
+      lines.push({ text: '' });
+    } else {
+      lines.push({ text: `VLAN${String(vlan).padStart(4, '0')}` });
+    }
+    lines.push({ text: 'Interface        Role Sts Cost      Prio.Nbr Type' });
+    lines.push({ text: '---------------- ---- --- --------- -------- --------------------------------' });
+    const ports = device.interfaces.filter((iface) => iface.mode !== 'trunk' ? (iface.accessVlan ?? 1) === vlan : true);
+    for (const port of ports) {
+      const up = physicalUp(state, device, port);
+      const sts = !up ? 'BLK' : port.portfast ? 'FWD' : 'FWD';
+      const type = port.mode === 'trunk' ? 'P2p' : port.portfast ? 'P2p Edge' : 'P2p';
+      lines.push({ text: `${port.name.padEnd(17)}${'Desg'.padEnd(5)}${sts.padEnd(4)}${'19'.padEnd(10)}${`128.${device.interfaces.indexOf(port) + 1}`.padEnd(9)}${type}` });
+    }
+  });
+  return lines;
+}
+
+function effectivePortMacs(state: NetworkState, device: Device, iface: InterfaceConfig): string[] {
+  const ps = iface.portSecurity;
+  if (!ps?.enabled) return [];
+  if (ps.macs.length > 0) return ps.macs;
+  const peer = getLinkedPeer(state, device, iface);
+  return peer && peer.device.kind !== 'switch' && peer.device.kind !== 'router' ? [macFor(peer.device.id)] : [];
+}
+
+export function showPortSecuritySummary(state: NetworkState, device: Device): TerminalLine[] {
+  if (device.kind !== 'switch') {
+    return [{ text: "% Ce périphérique n'est pas un commutateur.", tone: 'error' }];
+  }
+  const secured = device.interfaces.filter((iface) => iface.portSecurity?.enabled);
+  const lines: TerminalLine[] = [
+    { text: `${'Secure Port'.padEnd(15)}${'MaxSecureAddr'.padEnd(16)}${'CurrentAddr'.padEnd(14)}${'SecurityViolation'.padEnd(20)}Security Action` },
+    { text: `${''.padEnd(15)}${'(Count)'.padEnd(16)}${'(Count)'.padEnd(14)}${'(Count)'.padEnd(20)}` },
+    { text: `${'-'.repeat(14)}${'-'.repeat(15)}${'-'.repeat(13)}${'-'.repeat(18)}${'-'.repeat(16)}` },
+  ];
+  if (secured.length === 0) {
+    lines.push({ text: 'Aucun port sécurisé.', tone: 'muted' });
     return lines;
   }
-
-  if (session.mode === 'user') {
-    lines.push({ text: 'Mode utilisateur — commandes disponibles :', tone: 'info' });
-    add('enable', 'passer en mode privilégié');
-    add('show running-config', 'inspecter la configuration');
-    add("show vlan brief / show ip route", 'selon le type de périphérique');
-    add('ping <ip | nom>', 'tester la connectivité');
-    add('clear', 'effacer la console');
-    add('help', 'afficher cette aide');
-  } else if (session.mode === 'priv') {
-    lines.push({ text: 'Mode privilégié — commandes disponibles :', tone: 'info' });
-    add('configure terminal', 'entrer en mode configuration globale');
-    if (device.kind === 'switch') {
-      add('show vlan brief', 'VLAN et ports access');
-      add('show interfaces trunk', 'trunks, VLAN autorisés et actifs');
-      add('show interfaces status', 'état des ports');
-    } else {
-      add('show ip route', 'table de routage');
-      add('show ip interface brief', 'état des interfaces');
-    }
-    add('show running-config', 'configuration active');
-    add('ping <ip | nom>', 'tester la connectivité');
-    add('disable', 'revenir en mode utilisateur');
-    add('clear', 'effacer la console');
-  } else if (session.mode === 'config') {
-    lines.push({ text: 'Mode configuration globale :', tone: 'info' });
-    add('hostname <nom>', 'renommer le périphérique');
-    if (device.kind === 'switch') {
-      add('vlan <id>', 'créer un VLAN et entrer dans sa configuration');
-      add('no vlan <id>', 'supprimer un VLAN');
-    } else {
-      add('ip route <réseau> <masque> <passerelle>', 'ajouter une route statique');
-      add('no ip route <réseau> <masque>', 'supprimer une route statique');
-    }
-    add('interface <port>', 'configurer une interface (ex. fa0/1, gi0/1)');
-    add('do show <commande>', 'lancer une commande show sans quitter le mode');
-    add('end', 'revenir au mode privilégié');
-    add('exit', 'remonter d’un niveau');
-  } else if (session.mode === 'interface') {
-    lines.push({ text: `Mode configuration d'interface — ${session.ctx} :`, tone: 'info' });
-    add('description <texte>', 'décrire le port');
-    add('shutdown / no shutdown', 'désactiver / activer le port');
-    if (device.kind === 'switch') {
-      add('switchport mode access', 'mode port vers un poste');
-      add('switchport access vlan <id>', 'affecter le port à un VLAN');
-      add('switchport mode trunk', 'mode lien entre commutateurs');
-      add('switchport trunk allowed vlan <liste>', 'restreindre les VLAN autorisés');
-      add('switchport trunk allowed vlan add <liste>', 'ajouter des VLAN autorisés');
-    } else {
-      add('ip address <ip> <masque>', 'adresser l’interface');
-      add('no ip address', 'retirer l’adresse IP');
-    }
-    add('exit', 'revenir en mode configuration globale');
-    add('end', 'revenir au mode privilégié');
-  } else if (session.mode === 'vlan') {
-    lines.push({ text: `Configuration du VLAN ${session.ctx} :`, tone: 'info' });
-    add('name <nom>', 'nommer le VLAN');
-    add('exit', 'revenir en mode configuration globale');
-    add('end', 'revenir au mode privilégié');
+  for (const iface of secured) {
+    const ps = iface.portSecurity!;
+    const count = effectivePortMacs(state, device, iface).length;
+    lines.push({
+      text: `${iface.name.padEnd(15)}${String(ps.max).padEnd(16)}${String(count).padEnd(14)}${String(ps.violations).padEnd(20)}${ps.violation}`,
+    });
   }
-
+  lines.push({ text: '-' });
   return lines;
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Analyse des arguments                                                     */
-/* -------------------------------------------------------------------------- */
-
-function normalizeInterfaceName(raw: string, device: Device): string | null {
-  const compact = raw.trim().toLowerCase().replace(/\s+/g, '');
-  const direct = device.interfaces.find((iface) => iface.name.toLowerCase() === compact);
-  if (direct) return direct.name;
-
-  const match = compact.match(/^([a-z]+)(\d+(?:\/\d+)?)$/);
-  if (!match) return null;
-  const [, prefix, number] = match;
-  let canonical: string | null = null;
-  if (prefix === 'fa' || prefix === 'f' || prefix === 'fastethernet' || prefix === 'fast') {
-    canonical = `Fa${number}`;
-  } else if (
-    prefix === 'gi' ||
-    prefix === 'g' ||
-    prefix === 'gig' ||
-    prefix === 'gigabit' ||
-    prefix === 'gigabitethernet'
-  ) {
-    canonical = `Gi${number}`;
-  } else if (prefix === 'eth' || prefix === 'ethernet' || prefix === 'e') {
-    canonical = `Fa${number}`;
-  }
-  if (!canonical) return null;
-  return device.interfaces.find((iface) => iface.name.toLowerCase() === canonical!.toLowerCase())?.name ?? null;
-}
-
-function normalizeMaskArg(arg: string): string | null {
-  if (/^\d{1,2}$/.test(arg)) {
-    const prefix = Number(arg);
-    return prefix >= 0 && prefix <= 32 ? maskFromPrefix(prefix) : null;
-  }
-  const value = ipToInt(arg);
-  if (value === null) return null;
-  if (prefixFromMask(arg) === null) return null;
-  return intToIp(value);
-}
-
-function parseVlanList(input: string): number[] | null {
-  const tokens = input
-    .split(',')
-    .map((token) => token.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) return null;
-  const set = new Set<number>();
-  for (const token of tokens) {
-    const match = token.match(/^(\d+)(?:-(\d+))?$/);
-    if (!match) return null;
-    const start = Number(match[1]);
-    const end = match[2] ? Number(match[2]) : start;
-    if (start < 1 || end > 4094 || start > end) return null;
-    for (let value = start; value <= end; value += 1) set.add(value);
-  }
-  return [...set].sort((a, b) => a - b);
-}
-
-function parseRouteSpec(
-  input: string,
-  requireNextHop: boolean,
-): { network: string; mask: string; nextHop?: string } | { error: string } {
-  const tokens = input.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) {
-    return {
-      error: 'Syntaxe : ip route <réseau> <masque> <passerelle> (ou ip route <réseau>/<préfixe> <passerelle>).',
-    };
-  }
-
-  let networkRaw: string;
-  let maskRaw: string;
-  let nextHopRaw: string | undefined;
-
-  if (tokens[0].includes('/')) {
-    const [networkPart, prefixPart, extra] = tokens[0].split('/');
-    if (extra !== undefined) return { error: 'Préfixe CIDR invalide.' };
-    networkRaw = networkPart;
-    maskRaw = prefixPart ?? '';
-    nextHopRaw = tokens[1];
-  } else {
-    networkRaw = tokens[0];
-    maskRaw = tokens[1] ?? '';
-    nextHopRaw = tokens[2];
-  }
-
-  const networkValue = ipToInt(networkRaw);
-  if (networkValue === null) return { error: `Adresse réseau invalide : ${networkRaw}.` };
-
-  const mask = normalizeMaskArg(maskRaw);
-  if (!mask) {
-    return { error: `Masque invalide : ${maskRaw || 'absent'}. Exemple : 255.255.255.0.` };
-  }
-
-  const network = intToIp((networkValue & ipToInt(mask)!) >>> 0);
-
-  if (requireNextHop) {
-    const nextHopValue = nextHopRaw ? ipToInt(nextHopRaw) : null;
-    if (nextHopValue === null) {
-      return {
-        error: 'Passerelle invalide. Exemple : ip route 192.168.2.0 255.255.255.0 10.0.0.2.',
-      };
-    }
-    return { network, mask, nextHop: intToIp(nextHopValue) };
-  }
-
-  return { network, mask };
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Interpréteur de commandes                                                 */
-/* -------------------------------------------------------------------------- */
-
-export function executeCommand(
-  state: NetworkState,
-  deviceId: string,
-  session: CliSession,
-  rawInput: string,
-): CommandResult {
-  const raw = rawInput.trim();
-  const device = state.devices[deviceId];
-  if (!device || !raw) return { state, session };
-
-  const cmd = raw.toLowerCase().replace(/\s+/g, ' ');
-
-  if (cmd === 'clear' || cmd === 'cls') {
-    return { state, session: { ...session, lines: [] } };
-  }
-
-  const appended: TerminalLine[] = [
-    { text: `${getPrompt(device, session)} ${raw}`, tone: 'input' },
+export function showPortSecurityInterface(state: NetworkState, device: Device, ifaceName: string): TerminalLine[] {
+  const iface = device.interfaces.find((item) => item.name === ifaceName);
+  if (!iface) return [{ text: `% Interface ${ifaceName} introuvable.`, tone: 'error' }];
+  const ps = iface.portSecurity;
+  const macs = effectivePortMacs(state, device, iface);
+  const status = !ps?.enabled ? 'Disabled' : iface.errDisabled ? 'Secure-shutdown' : 'Secure-up';
+  return [
+    { text: `Port Security              : ${ps?.enabled ? 'Enabled' : 'Disabled'}` },
+    { text: `Port Status                : ${status}` },
+    { text: `Violation Mode             : ${(ps?.violation ?? 'shutdown').replace(/^./, (char) => char.toUpperCase())}` },
+    { text: `Aging Time                 : 0 mins` },
+    { text: `Aging Type                 : Absolute` },
+    { text: `SecureStatic Address Aging : Disabled` },
+    { text: `Maximum MAC Addresses      : ${ps?.max ?? 1}` },
+    { text: `Total MAC Addresses        : ${macs.length}` },
+    { text: `Configured MAC Addresses   : 0` },
+    { text: `Sticky MAC Addresses       : ${ps?.sticky ? macs.length : 0}` },
+    { text: `Last Source Address:Vlan   : ${macs[macs.length - 1] ?? '0000.0000.0000'}:${iface.accessVlan ?? 1}` },
+    { text: `Security Violation Count   : ${ps?.violations ?? 0}` },
   ];
-  let nextState = state;
-  let effect: CommandEffect | undefined;
-  let nextMode = session.mode;
-  let nextCtx = session.ctx;
+}
 
-  const write = (text = '', tone: Tone = 'output') => appended.push({ text, tone });
-  const fail = (text: string) => appended.push({ text, tone: 'error' });
+export function showAccessLists(device: Device, name?: string): TerminalLine[] {
+  const acls = (device.accessLists ?? []).filter((acl) => !name || acl.name.toLowerCase() === name.toLowerCase());
+  if (acls.length === 0) return [{ text: name ? `% ACL ${name} introuvable.` : 'Aucune ACL configurée.', tone: name ? 'error' : 'muted' }];
+  const lines: TerminalLine[] = [];
+  acls.forEach((acl, index) => {
+    if (index > 0) lines.push({ text: '' });
+    lines.push({ text: `${acl.type === 'standard' ? 'Standard' : 'Extended'} IP access list ${acl.name}` });
+    if (acl.entries.length === 0) lines.push({ text: '    (aucune entrée : tout le trafic est refusé)', tone: 'muted' });
+    for (const entry of acl.entries) lines.push({ text: formatAclEntry(entry, '    ') });
+  });
+  return lines;
+}
 
-  const finish = (): CommandResult => {
-    const lines = [...session.lines, ...appended].slice(-500);
-    return {
-      state: nextState,
-      effect,
-      session: {
-        mode: nextMode,
-        ctx: nextCtx,
-        lines,
-        history: [...session.history, raw].slice(-80),
-      },
-    };
-  };
+function shortIface(name: string): string {
+  if (/^Gi/i.test(name)) return `Gig ${name.slice(2)}`;
+  if (/^Fa/i.test(name)) return `Fas ${name.slice(2)}`;
+  return name;
+}
 
-  const handlePing = (targetRaw?: string) => {
-    if (!targetRaw) {
-      fail('Usage : ping <adresse IP | nom>');
-      return;
-    }
-    const resolved = resolvePingTarget(state, targetRaw);
-    if (!resolved.ip) {
-      fail(`% ${resolved.error ?? 'Hôte introuvable.'}`);
-      return;
-    }
-    const result = testPing(state, deviceId, resolved.ip);
-    for (const line of formatPingLines(result, resolved.ip)) {
-      write(line.text, line.tone);
-    }
-    effect = { type: 'ping', ok: result.ok, path: result.path, received: result.received };
-  };
-
-  /* ------------------------------ Hôtes ---------------------------------- */
-  if (isHost(device)) {
-    if (cmd === 'help' || cmd === '?') {
-      for (const line of helpLines(device, session)) write(line.text, line.tone);
-      return finish();
-    }
-    if (cmd === 'ipconfig' || cmd === 'ipconfig /all' || cmd === 'ifconfig' || cmd === 'ip addr') {
-      device.interfaces.forEach((iface, index) => {
-        if (index > 0) write('');
-        write(`Interface ${iface.name}`, 'info');
-        write(`  Adresse IP ....... : ${iface.ip ?? 'non configurée'}`);
-        write(`  Masque ........... : ${iface.mask ?? '—'}`);
-        write(`  Passerelle ....... : ${device.gateway ?? '—'}`);
-        write(`  État ............. : ${iface.shutdown ? 'down' : 'up'}`);
-      });
-      return finish();
-    }
-    if (cmd === 'ping' || cmd.startsWith('ping ')) {
-      handlePing(raw.split(/\s+/)[1]);
-      return finish();
-    }
-    if (cmd === 'enable') {
-      fail("% Le poste n'utilise pas de mode enable. Tapez 'help' pour les commandes disponibles.");
-      return finish();
-    }
-    fail(`% Commande inconnue. Tapez 'help' pour la liste des commandes.`);
-    return finish();
+export function showCdpNeighbors(state: NetworkState, device: Device): TerminalLine[] {
+  if (device.kind === 'pc' || device.kind === 'server') {
+    return [{ text: "% CDP n'est pas disponible sur ce poste.", tone: 'error' }];
   }
-
-  /* ------------------------- Commandes communes -------------------------- */
-  if (cmd === 'help' || cmd === '?') {
-    for (const line of helpLines(device, session)) write(line.text, line.tone);
-    return finish();
+  const lines: TerminalLine[] = [
+    { text: 'Capability Codes: R - Router, T - Trans Bridge, B - Source Bridge, S - Switch, I - IGMP, r - Repeater' },
+    { text: '' },
+    { text: `${'Device ID'.padEnd(17)}${'Local Intrfce'.padEnd(18)}${'Holdtme'.padEnd(11)}${'Capability'.padEnd(12)}${'Platform'.padEnd(14)}Port ID` },
+  ];
+  let count = 0;
+  for (const iface of device.interfaces) {
+    const peer = getLinkedPeer(state, device, iface);
+    if (!peer || (peer.device.kind !== 'switch' && peer.device.kind !== 'router')) continue;
+    count += 1;
+    const capability = peer.device.kind === 'router' ? 'R S' : 'S I';
+    const platform = peer.device.kind === 'router' ? 'ISR4331' : 'WS-C2960-';
+    lines.push({
+      text: `${peer.device.hostname.padEnd(17)}${shortIface(iface.name).padEnd(18)}${'170'.padEnd(11)}${capability.padEnd(12)}${platform.padEnd(14)}${shortIface(peer.iface.name)}`,
+    });
   }
+  if (count === 0) lines.push({ text: 'Aucun voisin CDP détecté.', tone: 'muted' });
+  return lines;
+}
 
-  if (cmd === 'enable') {
-    if (nextMode === 'user') nextMode = 'priv';
-    return finish();
-  }
+export function showVersion(device: Device): TerminalLine[] {
+  const model = device.kind === 'switch' ? 'C2960-24TT' : 'ISR4331';
+  return [
+    { text: 'Netelier IOS simulé, version 15.2(4)E10, RELEASE SOFTWARE (fc1)' },
+    { text: `Matériel simulé : ${device.kind === 'switch' ? 'commutateur' : 'routeur'} ${model} (${device.name})` },
+    { text: `Adresse MAC : ${macFor(device.id)}` },
+    { text: '' },
+    { text: 'Configuration register is 0x2102' },
+  ];
+}
 
-  if (cmd === 'disable') {
-    if (nextMode === 'priv') {
-      nextMode = 'user';
-    } else if (nextMode === 'user') {
-      fail('% Déjà en mode utilisateur.');
-    } else {
-      fail("% Terminez la configuration avec 'end' avant de quitter le mode privilégié.");
-    }
-    return finish();
-  }
-
-  if (/^(configure terminal|conf t|config t|configure t)$/.test(cmd)) {
-    if (nextMode === 'priv') {
-      nextMode = 'config';
-      nextCtx = undefined;
-    } else if (nextMode === 'user') {
-      fail("% Passez d'abord en mode privilégié : tapez 'enable'.");
-    } else {
-      fail("% Déjà en mode configuration. Tapez 'end' pour revenir au mode privilégié.");
-    }
-    return finish();
-  }
-
-  if (cmd === 'end') {
-    if (nextMode === 'config' || nextMode === 'interface' || nextMode === 'vlan') {
-      nextMode = 'priv';
-      nextCtx = undefined;
-    }
-    return finish();
-  }
-
-  if (cmd === 'exit') {
-    if (nextMode === 'interface' || nextMode === 'vlan') {
-      nextMode = 'config';
-      nextCtx = undefined;
-    } else if (nextMode === 'config') {
-      nextMode = 'priv';
-      nextCtx = undefined;
-    } else if (nextMode === 'priv') {
-      nextMode = 'user';
-      nextCtx = undefined;
-    }
-    return finish();
-  }
-
-  /* ------------------------------ show ----------------------------------- */
-  if (cmd === 'show' || cmd.startsWith('show ') || ((cmd === 'do show' || cmd.startsWith('do show ')) && nextMode !== 'user' && nextMode !== 'priv')) {
-    if (nextMode === 'config' || nextMode === 'interface' || nextMode === 'vlan') {
-      if (cmd.startsWith('do show')) {
-        const rest = cmd.replace(/^do show\s*/, '').trim();
-        for (const line of showOutput(rest, nextState, nextState.devices[deviceId])) {
-          write(line.text, line.tone);
-        }
-      } else {
-        fail("% Commande show indisponible dans ce mode. Tapez 'end' puis réessayez (ou utilisez 'do show ...').");
-      }
-      return finish();
-    }
-    const rest = cmd.replace(/^show\s*/, '').trim();
-    for (const line of showOutput(rest, nextState, nextState.devices[deviceId])) {
-      write(line.text, line.tone);
-    }
-    return finish();
-  }
-
-  /* ------------------------------ ping ----------------------------------- */
-  if ((nextMode === 'user' || nextMode === 'priv') && (cmd === 'ping' || cmd.startsWith('ping '))) {
-    handlePing(raw.split(/\s+/)[1]);
-    return finish();
-  }
-
-  /* --------------------------- Mode VLAN --------------------------------- */
-  if (nextMode === 'vlan') {
-    const vlanId = Number(nextCtx);
-    const currentVlans = getVlans(nextState.devices[deviceId]);
-    const currentVlan = currentVlans.find((vlan) => vlan.id === vlanId);
-
-    if (!currentVlan) {
-      fail('% VLAN introuvable. Tapez "exit" pour revenir en mode configuration.');
-      return finish();
-    }
-
-    const nameMatch = raw.match(/^name\s+(.+)$/i);
-    if (nameMatch) {
-      const name = nameMatch[1].trim();
-      if (!name) {
-        fail('% Syntaxe : name <nom du VLAN>.');
-        return finish();
-      }
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      const allVlans = draftDevice.vlans ?? getVlans(draftDevice);
-      draftDevice.vlans = allVlans.some((vlan) => vlan.id === vlanId)
-        ? allVlans
-        : [...allVlans, { id: vlanId, name: `VLAN${String(vlanId).padStart(4, '0')}` }];
-      const target = draftDevice.vlans.find((vlan) => vlan.id === vlanId)!;
-      target.name = name;
-      nextState = draft;
-      return finish();
-    }
-
-    if (/^no name$/i.test(cmd)) {
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      const target = (draftDevice.vlans ?? []).find((vlan) => vlan.id === vlanId);
-      if (target) target.name = `VLAN${String(vlanId).padStart(4, '0')}`;
-      nextState = draft;
-      return finish();
-    }
-
-    fail("% Commande non reconnue en configuration de VLAN. Utilisez 'name <nom>' ou 'exit'.");
-    return finish();
-  }
-
-  /* ------------------------- Mode interface ------------------------------ */
-  if (nextMode === 'interface') {
-    const ifaceName = nextCtx;
-    const draftDevice = nextState.devices[deviceId];
-    const currentIface = draftDevice.interfaces.find((iface) => iface.name === ifaceName);
-    if (!currentIface) {
-      fail('% Interface introuvable. Tapez "exit" pour revenir en mode configuration.');
-      return finish();
-    }
-
-    const mutateIface = (mutator: (iface: InterfaceConfig, draftDevice: Device) => void) => {
-      const draft = cloneState(nextState);
-      const draftDev = draft.devices[deviceId];
-      const target = draftDev.interfaces.find((iface) => iface.name === ifaceName)!;
-      mutator(target, draftDev);
-      nextState = draft;
-    };
-
-    const isSwitchportCommand = /^(?:switchport|sw)\b/.test(cmd);
-
-    if (isSwitchportCommand && draftDevice.kind !== 'switch') {
-      fail('% Commande réservée aux ports de commutateur.');
-      return finish();
-    }
-
-    const descriptionMatch = raw.match(/^description\s+(.+)$/i);
-    if (descriptionMatch) {
-      mutateIface((iface) => {
-        iface.description = descriptionMatch[1].trim();
-      });
-      return finish();
-    }
-
-    if (/^no description$/i.test(cmd)) {
-      mutateIface((iface) => {
-        iface.description = undefined;
-      });
-      return finish();
-    }
-
-    if (/^shutdown$/.test(cmd)) {
-      mutateIface((iface) => {
-        iface.shutdown = true;
-      });
-      return finish();
-    }
-
-    if (/^no sh(?:utdown)?$/.test(cmd)) {
-      mutateIface((iface) => {
-        iface.shutdown = false;
-      });
-      return finish();
-    }
-
-    if (draftDevice.kind === 'switch') {
-      const modeMatch = cmd.match(/^(?:switchport|sw) mode (access|trunk|dynamic)$/);
-      if (modeMatch) {
-        const chosen = modeMatch[1] as 'access' | 'trunk' | 'dynamic';
-        mutateIface((iface) => {
-          iface.mode = chosen;
-          if (chosen === 'trunk' && iface.trunkAllowed === undefined) iface.trunkAllowed = null;
-          if (chosen !== 'trunk' && iface.accessVlan === undefined) iface.accessVlan = 1;
-        });
-        return finish();
-      }
-
-      const accessVlanMatch = cmd.match(/^(?:switchport|sw) access vlan (\d+)$/);
-      if (accessVlanMatch) {
-        const vlanId = Number(accessVlanMatch[1]);
-        if (vlanId < 1 || vlanId > 4094) {
-          fail('% Identifiant de VLAN invalide (1 à 4094).');
-          return finish();
-        }
-        if (!getVlans(draftDevice).some((vlan) => vlan.id === vlanId)) {
-          fail(`% Le VLAN ${vlanId} n'existe pas. Créez-le d'abord : vlan ${vlanId}.`);
-          return finish();
-        }
-        mutateIface((iface) => {
-          iface.accessVlan = vlanId;
-        });
-        return finish();
-      }
-
-      if (/^no (?:switchport|sw) access vlan$/.test(cmd)) {
-        mutateIface((iface) => {
-          iface.accessVlan = 1;
-        });
-        return finish();
-      }
-
-      const allowedMatch = cmd.match(/^(?:switchport|sw) trunk allowed vlan (.+)$/);
-      if (allowedMatch) {
-        const expression = allowedMatch[1].trim();
-        let nextAllowed: number[] | null;
-
-        if (expression === 'all') {
-          nextAllowed = null;
-        } else if (expression === 'none') {
-          nextAllowed = [];
-        } else if (expression.startsWith('add ') || expression.startsWith('remove ')) {
-          const isAdd = expression.startsWith('add ');
-          const list = parseVlanList(expression.slice(isAdd ? 4 : 7));
-          if (!list) {
-            fail('% Liste de VLAN invalide. Exemple : switchport trunk allowed vlan add 20.');
-            return finish();
-          }
-          const existing = currentIface.trunkAllowed == null ? allVlanIds() : [...currentIface.trunkAllowed];
-          if (isAdd) {
-            nextAllowed = [...new Set([...existing, ...list])].sort((a, b) => a - b);
-          } else {
-            const toRemove = new Set(list);
-            nextAllowed = existing.filter((id) => !toRemove.has(id));
-          }
-        } else {
-          const list = parseVlanList(expression);
-          if (!list) {
-            fail('% Liste de VLAN invalide. Exemple : switchport trunk allowed vlan 10,20.');
-            return finish();
-          }
-          nextAllowed = list;
-        }
-
-        mutateIface((iface) => {
-          iface.trunkAllowed = nextAllowed;
-        });
-        return finish();
-      }
-
-      if (/^no (?:switchport|sw) trunk allowed vlan$/.test(cmd)) {
-        mutateIface((iface) => {
-          iface.trunkAllowed = null;
-        });
-        return finish();
-      }
-
-      const nativeMatch = cmd.match(/^(?:switchport|sw) trunk native vlan (\d+)$/);
-      if (nativeMatch) {
-        const vlanId = Number(nativeMatch[1]);
-        if (vlanId < 1 || vlanId > 4094) {
-          fail('% Identifiant de VLAN invalide (1 à 4094).');
-          return finish();
-        }
-        if (!getVlans(draftDevice).some((vlan) => vlan.id === vlanId)) {
-          fail(`% Le VLAN ${vlanId} n'existe pas. Créez-le d'abord : vlan ${vlanId}.`);
-          return finish();
-        }
-        mutateIface((iface) => {
-          iface.nativeVlan = vlanId;
-        });
-        return finish();
-      }
-
-      if (/^no (?:switchport|sw) trunk native vlan$/.test(cmd)) {
-        mutateIface((iface) => {
-          iface.nativeVlan = 1;
-        });
-        return finish();
-      }
-
-      if (/^ip address\b/.test(cmd)) {
-        fail("% Un commutateur de niveau 2 ne configure pas d'adresse IP sur ses ports.");
-        return finish();
-      }
-
-      if (isSwitchportCommand) {
-        fail('% Commande switchport non reconnue. Exemples : switchport mode access, switchport access vlan 10, switchport mode trunk, switchport trunk allowed vlan 10,20.');
-        return finish();
-      }
-    }
-
-    if (draftDevice.kind === 'router') {
-      if (/^ip route\b/.test(cmd)) {
-        fail("% Tapez 'exit' puis configurez la route en mode configuration globale : ip route ...");
-        return finish();
-      }
-
-      const ipAddressMatch = cmd.match(/^ip address (\d+\.\d+\.\d+\.\d+) (\S+)$/);
-      if (ipAddressMatch) {
-        const ipValue = ipToInt(ipAddressMatch[1]);
-        const mask = normalizeMaskArg(ipAddressMatch[2]);
-        if (ipValue === null || !mask) {
-          fail('% Adresse IP ou masque invalide. Exemple : ip address 192.168.1.1 255.255.255.0.');
-          return finish();
-        }
-        mutateIface((iface) => {
-          iface.ip = intToIp(ipValue);
-          iface.mask = mask;
-        });
-        return finish();
-      }
-
-      if (/^no ip address$/.test(cmd)) {
-        mutateIface((iface) => {
-          iface.ip = undefined;
-          iface.mask = undefined;
-        });
-        return finish();
-      }
-
-      if (/^no switchport\b/.test(cmd) || isSwitchportCommand) {
-        fail('% Commande réservée aux ports de commutateur.');
-        return finish();
-      }
-    }
-
-    fail("% Commande non reconnue en mode interface. Tapez 'exit' ou 'help'.");
-    return finish();
-  }
-
-  /* ---------------------- Mode configuration globale --------------------- */
-  if (nextMode === 'config') {
-    const hostnameMatch = raw.match(/^hostname\s+(\S+)\s*$/i);
-    if (hostnameMatch) {
-      const draft = cloneState(nextState);
-      draft.devices[deviceId].hostname = hostnameMatch[1];
-      nextState = draft;
-      return finish();
-    }
-
-    const vlanMatch = cmd.match(/^vlan (\d+)$/);
-    if (vlanMatch) {
-      if (device.kind !== 'switch') {
-        fail("% Ce périphérique n'est pas un commutateur : il ne crée pas de VLAN.");
-        return finish();
-      }
-      const vlanId = Number(vlanMatch[1]);
-      if (vlanId < 1 || vlanId > 4094) {
-        fail('% Identifiant de VLAN invalide (1 à 4094).');
-        return finish();
-      }
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      const vlans = draftDevice.vlans ?? getVlans(draftDevice);
-      if (!vlans.some((vlan) => vlan.id === vlanId)) {
-        vlans.push({ id: vlanId, name: `VLAN${String(vlanId).padStart(4, '0')}` });
-      }
-      draftDevice.vlans = vlans;
-      nextState = draft;
-      nextMode = 'vlan';
-      nextCtx = String(vlanId);
-      return finish();
-    }
-
-    const noVlanMatch = cmd.match(/^no vlan (\d+)$/);
-    if (noVlanMatch) {
-      if (device.kind !== 'switch') {
-        fail("% Ce périphérique n'est pas un commutateur : il ne gère pas de VLAN.");
-        return finish();
-      }
-      const vlanId = Number(noVlanMatch[1]);
-      if (vlanId === 1) {
-        fail('% Le VLAN 1 par défaut ne peut pas être supprimé.');
-        return finish();
-      }
-      if (!getVlans(device).some((vlan) => vlan.id === vlanId)) {
-        fail(`% Le VLAN ${vlanId} n'existe pas.`);
-        return finish();
-      }
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      draftDevice.vlans = getVlans(draftDevice).filter((vlan) => vlan.id !== vlanId);
-      for (const iface of draftDevice.interfaces) {
-        if ((iface.accessVlan ?? 1) === vlanId) iface.accessVlan = 1;
-      }
-      nextState = draft;
-      return finish();
-    }
-
-    const interfaceMatch = raw.match(/^(?:interface|int)\s+(\S+)\s*$/i);
-    if (interfaceMatch) {
-      const actualName = normalizeInterfaceName(interfaceMatch[1], device);
-      if (!actualName) {
-        fail(`% Interface introuvable. Interfaces disponibles : ${device.interfaces.map((iface) => iface.name).join(', ')}.`);
-        return finish();
-      }
-      nextMode = 'interface';
-      nextCtx = actualName;
-      return finish();
-    }
-
-    if (/^ip route\b/.test(cmd)) {
-      if (device.kind !== 'router') {
-        fail("% Seul un routeur peut recevoir des routes IP.");
-        return finish();
-      }
-      const spec = parseRouteSpec(raw.replace(/^ip\s+route\b/i, '').trim(), true);
-      if ('error' in spec) {
-        fail(`% ${spec.error}`);
-        return finish();
-      }
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      const routes = draftDevice.routes ?? [];
-      const existingIndex = routes.findIndex(
-        (route) => route.network === spec.network && route.mask === spec.mask,
-      );
-      const newRoute: StaticRoute = {
-        network: spec.network,
-        mask: spec.mask,
-        nextHop: spec.nextHop!,
-      };
-      if (existingIndex >= 0) routes[existingIndex] = newRoute;
-      else routes.push(newRoute);
-      draftDevice.routes = routes;
-      nextState = draft;
-      return finish();
-    }
-
-    if (/^no ip route\b/.test(cmd)) {
-      if (device.kind !== 'router') {
-        fail("% Ce périphérique n'est pas un routeur.");
-        return finish();
-      }
-      const spec = parseRouteSpec(raw.replace(/^no\s+ip\s+route\b/i, '').trim(), false);
-      if ('error' in spec) {
-        fail(`% ${spec.error}`);
-        return finish();
-      }
-      const draft = cloneState(nextState);
-      const draftDevice = draft.devices[deviceId];
-      draftDevice.routes = (draftDevice.routes ?? []).filter(
-        (route) => !(route.network === spec.network && route.mask === spec.mask),
-      );
-      nextState = draft;
-      return finish();
-    }
-
-    fail('% Commande inconnue. En mode configuration globale : hostname, vlan, interface, ip route. Tapez \'help\'.');
-    return finish();
-  }
-
-  /* ------------------------- Modes user / priv --------------------------- */
-  if (nextMode === 'user') {
-    fail("% Commande inconnue ou indisponible en mode utilisateur. Tapez 'enable' puis 'configure terminal'.");
-  } else {
-    fail("% Commande inconnue en mode privilégié. Tapez 'configure terminal' avant de configurer, ou 'help'.");
-  }
-  return finish();
+export function showHistory(session: CliSession): TerminalLine[] {
+  if (session.history.length === 0) return [{ text: 'Aucune commande dans l’historique.', tone: 'muted' }];
+  return session.history.map((command, index) => ({ text: `${String(index + 1).padStart(3)}  ${command}` }));
 }

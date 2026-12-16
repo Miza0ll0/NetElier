@@ -10,11 +10,15 @@ import {
   LockOpen,
   Menu,
   Route as RouteIcon,
+  ShieldAlert,
   ShieldCheck,
+  Wrench,
   X,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { labs } from '../data/labs';
+import { tickets } from '../data/tickets';
+import { cyberRooms } from '../data/cyber';
 import { useProgress } from '../lib/progress';
 
 interface NavItem {
@@ -28,8 +32,10 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Accueil', icon: Home, end: true },
   { to: '/laboratoires', label: 'Laboratoires', icon: FlaskConical },
+  { to: '/depannage', label: 'Dépannage', icon: Wrench },
   { to: '/parcours', label: 'Parcours', icon: RouteIcon },
   { to: '/simulateur', label: 'Simulateur libre', icon: Boxes },
+  { to: '/cybersecurite', label: 'Cybersécurité', icon: ShieldAlert },
   { to: '/entrainement/sous-reseaux', label: 'Entraînement', icon: Dumbbell, match: '/entrainement' },
 ];
 
@@ -40,6 +46,18 @@ function getCrumbs(pathname: string): string[] {
     const id = decodeURIComponent(pathname.split('/')[2] ?? '');
     const lab = labs.find((item) => item.id === id);
     return ['Laboratoires', lab?.title ?? 'Laboratoire introuvable'];
+  }
+  if (pathname === '/depannage') return ['Dépannage'];
+  if (pathname.startsWith('/depannage/')) {
+    const id = decodeURIComponent(pathname.split('/')[2] ?? '');
+    const ticket = tickets.find((item) => item.id === id);
+    return ['Dépannage', ticket ? `${ticket.number} — ${ticket.title}` : 'Ticket introuvable'];
+  }
+  if (pathname === '/cybersecurite') return ['Cybersécurité'];
+  if (pathname.startsWith('/cybersecurite/')) {
+    const id = decodeURIComponent(pathname.split('/')[2] ?? '');
+    const room = cyberRooms.find((item) => item.id === id);
+    return ['Cybersécurité', room?.title ?? 'Salle introuvable'];
   }
   if (pathname === '/parcours') return ['Parcours'];
   if (pathname === '/simulateur') return ['Simulateur libre'];

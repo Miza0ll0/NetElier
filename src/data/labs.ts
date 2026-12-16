@@ -8,6 +8,7 @@ import type {
   VlanConfig,
 } from '../types';
 import { getVlans, hasStaticRoute, pingWorks } from '../lib/network';
+import { moreLabs } from './moreLabs';
 
 type LinkSpec = [string, string, string, string];
 
@@ -668,9 +669,10 @@ const labReturnRoute: Lab = {
   ],
   defaultDeviceId: 'PC-A',
   viewBox: '0 0 720 240',
+  nextLabId: 'mise-en-service',
 };
 
-export const labs: Lab[] = [labVlan, labTrunk, labStatic, labTroubleshoot, labReturnRoute];
+export const labs: Lab[] = [labVlan, labTrunk, labStatic, labTroubleshoot, labReturnRoute, ...moreLabs];
 
 export function getLabById(id: string | undefined): Lab | undefined {
   return labs.find((lab) => lab.id === id);

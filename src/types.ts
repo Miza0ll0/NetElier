@@ -7,6 +7,15 @@ export interface LinkRef {
   iface: string;
 }
 
+export interface PortSecurityConfig {
+  enabled: boolean;
+  max: number;
+  violation: 'shutdown' | 'restrict' | 'protect';
+  sticky: boolean;
+  macs: string[];
+  violations: number;
+}
+
 export interface InterfaceConfig {
   name: string;
   description?: string;
@@ -18,6 +27,46 @@ export interface InterfaceConfig {
   trunkAllowed?: number[] | null;
   nativeVlan?: number;
   link?: LinkRef;
+  errDisabled?: boolean;
+  portSecurity?: PortSecurityConfig;
+  portfast?: boolean;
+  duplex?: 'auto' | 'full' | 'half';
+  speed?: 'auto' | '10' | '100' | '1000';
+  aclIn?: string;
+  aclOut?: string;
+}
+
+export interface AclEndpoint {
+  kind: 'any' | 'host' | 'wildcard';
+  ip?: string;
+  wildcard?: string;
+  port?: string;
+}
+
+export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp';
+
+export interface AclEntry {
+  seq: number;
+  action: 'permit' | 'deny';
+  protocol: AclProtocol;
+  source: AclEndpoint;
+  dest?: AclEndpoint;
+}
+
+export interface AccessList {
+  name: string;
+  type: 'standard' | 'extended';
+  entries: AclEntry[];
+}
+
+export interface LineConfig {
+  password?: string;
+  login?: boolean;
+}
+
+export interface LocalUser {
+  name: string;
+  secret: string;
 }
 
 export interface VlanConfig {
@@ -42,6 +91,16 @@ export interface Device {
   vlans?: VlanConfig[];
   routes?: StaticRoute[];
   gateway?: string;
+  domainName?: string;
+  defaultGateway?: string;
+  enableSecret?: string;
+  passwordEncryption?: boolean;
+  banner?: string;
+  users?: LocalUser[];
+  accessLists?: AccessList[];
+  console?: LineConfig;
+  vty?: LineConfig;
+  startupConfig?: string;
 }
 
 export interface NetworkState {
@@ -55,7 +114,7 @@ export interface TerminalLine {
   tone?: Tone;
 }
 
-export type CliMode = 'user' | 'priv' | 'config' | 'interface' | 'vlan';
+export type CliMode = 'user' | 'priv' | 'config' | 'interface' | 'if-range' | 'vlan' | 'acl' | 'line';
 
 export interface CliSession {
   mode: CliMode;
@@ -77,7 +136,18 @@ export interface CommandResult {
   effect?: CommandEffect;
 }
 
-export type PingFailCode = 'no-ip' | 'no-route' | 'l2' | 'ttl' | 'loop' | 'reply-no-route' | 'reply-l2' | 'reply-ttl' | 'reply-loop';
+export type PingFailCode =
+  | 'no-ip'
+  | 'no-route'
+  | 'l2'
+  | 'ttl'
+  | 'loop'
+  | 'acl'
+  | 'reply-no-route'
+  | 'reply-l2'
+  | 'reply-ttl'
+  | 'reply-loop'
+  | 'reply-acl';
 
 export interface PingResult {
   ok: boolean;
@@ -129,6 +199,34 @@ export interface Lab {
   defaultDeviceId: string;
   viewBox: string;
   nextLabId?: string;
+}
+
+export type TicketPriority = 'Critique' | 'Haute' | 'Moyenne';
+
+export interface Ticket {
+  id: string;
+  number: string;
+  order: number;
+  title: string;
+  tagline: string;
+  description: string;
+  priority: TicketPriority;
+  category: string;
+  company: string;
+  service: string;
+  requester: string;
+  impact: string;
+  difficulty: Difficulty;
+  duration: string;
+  topics: string[];
+  initial: NetworkState;
+  objectives: Objective[];
+  hints: string[];
+  solution: LabSolutionGroup[];
+  addresses: LabAddress[];
+  defaultDeviceId: string;
+  viewBox: string;
+  nextTicketId?: string;
 }
 
 export function isHost(device: Device): boolean {

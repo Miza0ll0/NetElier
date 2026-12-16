@@ -12,6 +12,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { labs } from '../data/labs';
+import { tickets } from '../data/tickets';
+import { cyberRooms } from '../data/cyber';
+import { useProgress } from '../lib/progress';
 import LabCard from '../components/LabCard';
 import { Logo } from '../components/Logo';
 
@@ -30,16 +33,18 @@ const HERO_LINES: { prompt: string; text: string; tone: 'cmd' | 'out' | 'ok' | '
   { prompt: '', text: '.....  Success rate is 0 percent', tone: 'dim' },
 ];
 
-const STATS = [
-  { value: '5', label: 'labs guidés' },
-  { value: '40+', label: 'commandes CLI simulées' },
-  { value: '2', label: 'ateliers interactifs' },
-  { value: '0 €', label: 'aujourd’hui et pour toujours' },
-];
-
 export default function Home() {
+  const { isLabDone } = useProgress();
   const firstLab = labs[0];
   const featuredLabs = labs.slice(0, 3);
+  const labsDone = labs.filter((lab) => isLabDone(lab.id)).length;
+  const labsPercent = Math.round((labsDone / labs.length) * 100);
+  const stats = [
+    { value: String(labs.length), label: 'labs guidés' },
+    { value: String(tickets.length), label: 'tickets de dépannage' },
+    { value: String(cyberRooms.length), label: 'salles cybersécurité' },
+    { value: '0 €', label: 'aujourd’hui et pour toujours' },
+  ];
 
   return (
     <div className="home-page">
@@ -79,7 +84,7 @@ export default function Home() {
               </li>
               <li>
                 <Check size={14} />
-                5 labs + 2 ateliers
+                {labs.length} labs + dépannage + cybersécurité
               </li>
             </ul>
           </div>
@@ -171,7 +176,7 @@ export default function Home() {
         </div>
 
         <div className="hero-stats">
-          {STATS.map((stat) => (
+          {stats.map((stat) => (
             <div className="hero-stat" key={stat.label}>
               <strong>{stat.value}</strong>
               <span>{stat.label}</span>
@@ -199,7 +204,8 @@ export default function Home() {
             <h3>Un vrai CLI, sans matériel</h3>
             <p>
               Passez de <code>&gt;</code> à <code>#</code> puis à <code>(config)#</code>. Les
-              commandes IOS essentielles répondent comme sur un équipement réel.
+              abréviations IOS comme <code>en</code>, <code>conf t</code> ou <code>sh run</code>{' '}
+              fonctionnent comme sur un équipement réel.
             </p>
             <div className="feature-snippet">
               <span>SW1(config-if)#</span> switchport trunk allowed vlan 10,20
@@ -244,10 +250,12 @@ export default function Home() {
             <div className="feature-progress">
               <div className="feature-progress-row">
                 <span>Laboratoires terminés</span>
-                <strong>3 / 5</strong>
+                <strong>
+                  {labsDone} / {labs.length}
+                </strong>
               </div>
               <div className="progress-track">
-                <span style={{ width: '60%' }} />
+                <span style={{ width: `${labsPercent}%` }} />
               </div>
             </div>
           </article>
@@ -261,7 +269,7 @@ export default function Home() {
             <h2>Choisissez un lab. Ouvrez le terminal.</h2>
           </div>
           <Link to="/laboratoires" className="text-link">
-            Voir les 5 laboratoires
+            Voir les {labs.length} laboratoires
             <ArrowRight size={15} />
           </Link>
         </div>
@@ -379,6 +387,8 @@ export default function Home() {
         </div>
         <div className="site-footer-links">
           <Link to="/laboratoires">Laboratoires</Link>
+          <Link to="/depannage">Dépannage</Link>
+          <Link to="/cybersecurite">Cybersécurité</Link>
           <Link to="/parcours">Parcours</Link>
           <Link to="/simulateur">Simulateur libre</Link>
           <Link to="/entrainement/sous-reseaux">Sous-réseaux</Link>
