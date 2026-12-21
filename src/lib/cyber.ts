@@ -111,7 +111,31 @@ function filesUnder(files: Record<string, string>, path: string): string[] {
 }
 
 function tokenize(input: string): string[] {
-  return input.trim().split(/\s+/).filter(Boolean);
+  const tokens: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  let hasToken = false;
+  for (const char of input.trim()) {
+    if (quote) {
+      if (char === quote) quote = null;
+      else current += char;
+      hasToken = true;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      hasToken = true;
+    } else if (/\s/.test(char)) {
+      if (hasToken) {
+        tokens.push(current);
+        current = '';
+        hasToken = false;
+      }
+    } else {
+      current += char;
+      hasToken = true;
+    }
+  }
+  if (hasToken) tokens.push(current);
+  return tokens;
 }
 
 function splitPipeline(input: string): string[] {

@@ -132,7 +132,7 @@ const ACCESS_LOG = `10.10.0.14 - - [12/Mar/2026:02:41:10 +0100] "GET /accueil HT
 10.10.0.14 - - [12/Mar/2026:03:20:05 +0100] "GET /connexion HTTP/1.1" 200 742
 10.20.30.44 - - [12/Mar/2026:03:22:30 +0100] "GET /admin/export HTTP/1.1" 404 118
 10.10.0.31 - - [12/Mar/2026:04:01:11 +0100] "GET /accueil HTTP/1.1" 200 512
-10.10.0.22 - - [12/Mar/2026:04:12:39 +0100] "GET /contact HTTP/1.1" 404 118
+10.10.0.22 - - [12/Mar/2026:04:12:39 +0100] "GET /contact HTTP/1.1" 200 512
 10.10.0.14 - - [12/Mar/2026:05:30:00 +0100] "GET /debug?token=NETELIER{linux_pipes} HTTP/1.1" 200 64
 `;
 

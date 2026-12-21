@@ -1230,6 +1230,24 @@ function buildInterfaceDefs(): CommandDef[] {
     ctx.fail("% Tapez 'exit' puis configurez la route en mode configuration globale : ip route ...");
   });
 
+  add('interface <interface>', 'Passer directement à une autre interface', ['interface', { arg: 'iface', name: 'iface' }], (ctx) => {
+    const actualName = normalizeInterfaceName(ctx.args.iface, ctx.device);
+    if (!actualName) {
+      ctx.fail(`% Interface introuvable. Interfaces disponibles : ${ctx.device.interfaces.map((iface) => iface.name).join(', ')}.`);
+      return;
+    }
+    ctx.setMode('interface', actualName);
+  });
+
+  add('interface range <plage>', 'Configurer plusieurs interfaces (ex. fa0/1-3)', ['interface', 'range', { arg: 'text', name: 'spec' }], (ctx) => {
+    const names = expandInterfaceRange(ctx.args.spec, ctx.device);
+    if (!names || names.length === 0) {
+      ctx.fail(`% Plage d'interfaces invalide. Exemples : interface range fa0/1-3, fa0/1 - 2, fa0/1,fa0/2.`);
+      return;
+    }
+    ctx.setMode('if-range', names.join(','));
+  });
+
   add('do <commande>', 'Lancer une commande privilégiée sans changer de mode', ['do', { arg: 'text', name: 'command' }], (ctx) => {
     runDo(ctx, ctx.device);
   });
