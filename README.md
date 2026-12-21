@@ -1,1 +1,175 @@
-# reseaux_lab
+# Netelier — l'atelier réseau gratuit, dans le navigateur
+
+Netelier est une école en ligne **gratuite** pour apprendre le réseau, Linux, la cybersécurité et le dépannage d'entreprise. Tout se passe dans un onglet : un vrai terminal Cisco simulé, une topologie qui réagit aux pings, des cours courts suivis d'un lab, des salles Linux et cybersécurité, des tickets d'incident et des entraînements illimités.
+
+Chaque personne crée un compte pour conserver sa progression (labs, leçons, tickets, salles, scores) dans une base de données. Un administrateur voit la liste des comptes inscrits et leur avancement.
+
+> **Documentation complète** : [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) — toutes les fonctionnalités, les fonctions du code, l'architecture et le fonctionnement interne.
+
+---
+
+## Aperçu
+
+| | |
+|---|---|
+| **Type** | Application web (React + Vite + TypeScript) |
+| **Comptes** | E-mail + mot de passe, session par cookie |
+| **Base de données** | Postgres (Neon) via les fonctions Netlify |
+| **Hébergement** | Netlify (site + fonctions serverless) |
+| **Prix** | 100 % gratuit |
+| **Langue** | Français |
+
+Démo statique (sans comptes, car sans fonctions serveur) : https://reseaux-lab-1z934g.freebuff.site  
+Pour utiliser les comptes et la progression, ouvrez le site déployé sur Netlify.
+
+---
+
+## Ce que contient le site
+
+### Quatre écoles, 28 leçons, un lab après chaque leçon
+
+| École | Leçons | Thèmes |
+|---|---|---|
+| Réseau & CCNA | 10 | Découverte, câbles, IP, sous-réseaux, VLAN, trunk, routage, port security, ACL, dépannage |
+| Linux & Administration | 6 | Terminal, recherche, permissions, services, journaux, administration |
+| Cybersécurité | 7 | Cadre légal, reconnaissance, web, secrets, SOC, défense, parcours |
+| Dépannage entreprise | 5 | Méthode, couche 2, sécurité, routage, entreprise |
+
+Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticket ou entraînement), points clés, commandes utiles, astuce, puis bouton « Marquer la leçon comme terminée ».
+
+### Pratique
+
+- **16 laboratoires réseau guidés** : CLI Cisco simulé, topologie cliquable, objectifs à valider, indices, commandes de solution. VLAN, trunks 802.1Q, routage statique, route de retour, port security, ACL standard et étendue, route par défaut, mise en service, capstone.
+- **6 tickets de dépannage d'entreprise** : un incident réaliste avec priorité, entreprise, service, impact ; on diagnostique et on répare dans le terminal.
+- **4 salles Cybersécurité** : reconnaissance, clé exposée, portail vulnérable, analyse d'incident. Console Linux simulée, étapes à valider (réponse courte, flag ou QCM), indices, points.
+- **4 salles Linux** : navigation, recherche (grep, pipes), permissions, services (ip, ss, ps).
+- **2 ateliers d'entraînement illimité** : sous-réseaux (réseau, diffusion, plage utilisable) et quiz CLI à choix multiples.
+- **Simulateur libre** : un réseau d'entreprise complet déjà fonctionnel (3 postes, 1 commutateur, 2 routeurs) à modifier sans consigne.
+- **Parcours conseillé** : feuille de route en 8 étapes avec compteurs de progression.
+
+### Terminal et confort
+
+- **CLI Cisco simulé** : modes `>` (utilisateur), `#` (privilégié), `(config)`, `(config-if)`, `(config-vlan)`, `(config-line)`, `(config-std-nacl)` / `(config-ext-nacl)`. Abréviations IOS (`en`, `conf t`, `sh run`…), aide `?`, historique avec flèches haut/bas.
+- **Topologie vivante** : chaque lien s'illumine quand un ping passe ; les échecs sont expliqués (pas d'IP, pas de route, VLAN, trunk, ACL, TTL, boucle, retour manquant…).
+- **Bouton « Actions »** : dans le terminal réseau et la console Linux/cyber, il ouvre la liste des commandes prêtes pour le mode et l'équipement en cours. Un clic remplit la commande sans l'exécuter.
+- **Touche Tab** : complète ou fait défiler les commandes possibles (réseau et Linux).
+- **Raccourcis** : boutons de commandes fréquentes au-dessus du terminal.
+
+### Comptes et progression
+
+- **Écran de connexion obligatoire** avant d'entrer dans le site : se connecter ou créer un compte (nom, e-mail, mot de passe de 8 caractères minimum).
+- **Progression liée au compte** : chaque utilisateur retrouve ses labs, leçons, tickets, salles, scores et série sur tout appareil. Enregistrement automatique 1,2 s après chaque modification, avec cache local et bouton « Synchroniser maintenant ».
+- **Page « Utilisateurs » (admin)** : visible seulement pour les administrateurs. Liste des comptes avec nom, e-mail, rôle, date d'inscription, dernière connexion, nombre de labs, leçons, tickets et salles terminés, et date de dernière mise à jour de la progression.
+
+---
+
+## Stack technique
+
+| Côté | Outils |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 8, React Router 7, lucide-react, polices Inter / Space Grotesk / JetBrains Mono |
+| Backend | Fonctions Netlify (`netlify/functions`, format Web Request/Response) |
+| Base de données | Postgres Neon via `@neondatabase/serverless` |
+| Sécurité | Mots de passe hachés en scrypt, jetons de session aléatoires stockés hachés (SHA-256), cookie `HttpOnly; Secure; SameSite=Lax` valable 30 jours |
+| Hébergement | Netlify (build `npm run build`, dossier `dist`) |
+
+## Démarrage local
+
+Prérequis : Node.js 20 ou plus récent.
+
+```bash
+npm install
+npm run dev       # http://localhost:3000 (interface seulement, sans les fonctions /api)
+npm run build     # vérification TypeScript + build de production dans dist/
+npm run preview   # prévisualiser le build
+```
+
+Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche « Connexion indisponible ». Pour tester les comptes, il faut les fonctions Netlify et une base Neon (voir ci-dessous).
+
+## Variables d'environnement (Netlify)
+
+À ajouter dans **Site configuration → Environment variables**, puis redéployer.
+
+| Variable | Obligatoire | Rôle |
+|---|---|---|
+| `DATABASE_URL` | Oui | Chaîne de connexion Postgres Neon (ou `NETLIFY_DB_URL` / `NETLIFY_DATABASE_URL` en secours) |
+| `ADMIN_EMAIL` | Non | E-mail promu automatiquement administrateur |
+
+Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables (`users`, `sessions`, `user_progress`) sont créées automatiquement au premier appel.
+
+Le **premier compte créé** sur le site devient administrateur. Si `ADMIN_EMAIL` est défini, ce compte devient aussi administrateur à la connexion.
+
+> Ne mettez jamais la chaîne de connexion dans le dépôt : uniquement dans les variables Netlify.
+
+## Déploiement Netlify
+
+Le dépôt contient déjà `netlify.toml` :
+
+- build : `npm run build`
+- publication : `dist`
+- fonctions : `netlify/functions`
+- redirection `/api/*` vers `/.netlify/functions/:splat`
+- redirection `/*` vers `/index.html` (application monopage)
+
+Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, puis créez le premier compte.
+
+### Vérifier que la base répond
+
+1. Ouvrir `https://VOTRE-SITE.netlify.app/api/auth` dans le navigateur.
+   - `{"error":"unauthenticated"}` : la fonction Netlify joint la base Neon et les tables sont prêtes.
+   - `{"error":"database_not_configured"}` : `DATABASE_URL` manque ou le site n'a pas été redéployé.
+   - Page HTML du site : les fonctions ne sont pas déployées.
+2. Se connecter avec le compte admin : la page **Utilisateurs** doit lister les comptes.
+3. Créer un autre compte et valider une leçon : la ligne correspondante apparaît dans `users` et `user_progress` dans Neon.
+
+## Structure du projet
+
+```text
+.
+├── index.html
+├── netlify.toml
+├── netlify/
+│   ├── functions/          # API : auth, admin-users, progress
+│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (scrypt, sessions)
+├── src/
+│   ├── App.tsx             # Routes et portail de connexion
+│   ├── main.tsx            # AuthProvider + ProgressProvider + Router
+│   ├── types.ts            # Types réseau, labos, tickets, CLI
+│   ├── lib/                # cli.ts, network.ts, cyber.ts, subnet.ts, auth.tsx, progress.tsx
+│   ├── components/         # Layout, Terminal, Topology, Workbench, CyberConsole, etc.
+│   ├── pages/              # Accueil, Cours, Labs, Dépannage, Cyber, Linux, Parcours, Admin…
+│   ├── data/               # Contenu pédagogique (cours, labs, salles, tickets, quiz)
+│   └── styles/             # Feuilles de style CSS
+└── docs/
+    └── DOCUMENTATION.md    # Documentation complète
+```
+
+## Routes principales
+
+| Route | Page |
+|---|---|
+| `/` | Accueil |
+| `/cours` et `/cours/:lessonId` | Les 4 écoles et une leçon |
+| `/laboratoires` et `/laboratoires/:labId` | Liste des labs et espace de travail |
+| `/depannage` et `/depannage/:ticketId` | Tickets et espace de travail |
+| `/cybersecurite` et `/cybersecurite/:roomId` | Salles cybersécurité |
+| `/linux` et `/linux/:roomId` | Salles Linux |
+| `/parcours` | Parcours conseillé |
+| `/simulateur` | Simulateur libre |
+| `/entrainement/sous-reseaux` | Atelier sous-réseaux |
+| `/entrainement/quiz-cli` | Quiz CLI |
+| `/admin` | Utilisateurs (administrateur seulement) |
+
+## API
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `GET` | `/api/auth` | Utilisateur connecté ou `401 unauthenticated` |
+| `POST` | `/api/auth` | `action: register`, `login` ou `logout` |
+| `GET` | `/api/admin-users` | Liste des comptes et statistiques (admin) |
+| `GET` | `/api/progress` | Progression de l'utilisateur connecté |
+| `PUT` | `/api/progress` | Enregistre la progression de l'utilisateur connecté |
+
+## Licence et esprit
+
+Projet pédagogique. Les exercices sont simulés dans le navigateur ; n'utilisez les techniques de cybersécurité que sur des systèmes pour lesquels vous avez une autorisation.
