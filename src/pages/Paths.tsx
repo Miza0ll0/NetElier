@@ -20,6 +20,7 @@ import { tickets } from '../data/tickets';
 import { cyberRooms, totalCyberPoints } from '../data/cyber';
 import type { Lab } from '../types';
 import { DifficultyBadge } from '../components/LabCard';
+import ProgressSync from '../components/ProgressSync';
 import { useProgress } from '../lib/progress';
 
 interface PathLabStepProps {
@@ -152,6 +153,8 @@ export default function Paths() {
           </div>
         </div>
       </div>
+
+      <ProgressSync />
 
       <div className="path-modules">
         <section className="path-module">

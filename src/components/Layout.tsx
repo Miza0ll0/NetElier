@@ -162,7 +162,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 export default function Layout() {
   const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { isLabDone } = useProgress();
+  const { isLabDone, syncCode } = useProgress();
   const completedLabs = labs.filter((lab) => isLabDone(lab.id)).length;
   const crumbs = getCrumbs(pathname);
 
@@ -212,7 +212,7 @@ export default function Layout() {
           <div className="topbar-meta">
             <span className="topbar-chip">
               <ShieldCheck size={14} />
-              Progression locale
+              {syncCode ? 'Progression en ligne' : 'Progression locale'}
             </span>
             <span className="topbar-chip accent">
               <CircleCheckBig size={14} />
