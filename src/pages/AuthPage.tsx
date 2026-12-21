@@ -171,11 +171,6 @@ export default function AuthPage() {
                 : 'Se connecter'}
           </button>
         </form>
-
-        <p className="auth-note">
-          Le premier compte créé devient administrateur : il voit la liste des utilisateurs inscrits
-          et leur progression dans la page « Utilisateurs ».
-        </p>
       </div>
     </div>
   );
