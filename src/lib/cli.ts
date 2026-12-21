@@ -1796,3 +1796,120 @@ export function executeCommand(
   }
   return finish();
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Actions prêtes à l’emploi et complétion (touche Tab)                     */
+/* -------------------------------------------------------------------------- */
+
+export interface TerminalAction {
+  command: string;
+  desc: string;
+}
+
+function expandDefToCommands(def: CommandDef, device: Device, mode: CliMode): string[] | null {
+  const parts: string[][] = [];
+  for (const item of def.pattern) {
+    if (typeof item === 'string') {
+      parts.push([item]);
+      continue;
+    }
+    if (item.arg === 'iface') {
+      if (mode === 'interface' || mode === 'if-range') return null;
+      const names = device.interfaces.map((iface) => iface.name);
+      if (names.length === 0) return null;
+      parts.push(names);
+      continue;
+    }
+    if (item.arg === 'vlan' || item.arg === 'int') {
+      const usage = def.usage;
+      const wantsVlan =
+        usage.startsWith('switchport access vlan') ||
+        usage.startsWith('switchport trunk native vlan') ||
+        usage.startsWith('no vlan') ||
+        usage.startsWith('vlan ');
+      if (!wantsVlan) return null;
+      const ids = getVlans(device).map((vlan) => String(vlan.id));
+      if (ids.length === 0) return null;
+      parts.push(ids);
+      continue;
+    }
+    return null;
+  }
+
+  let results = [''];
+  for (const options of parts) {
+    const next: string[] = [];
+    for (const prefix of results) {
+      for (const option of options) next.push(`${prefix} ${option}`);
+    }
+    results = next;
+    if (results.length > 240) return null;
+  }
+  return results.map((value) => value.trim()).filter(Boolean);
+}
+
+export function getTerminalActions(
+  device: Device,
+  session: CliSession,
+  allDevices: Device[] = [],
+): TerminalAction[] {
+  const seen = new Set<string>();
+  const actions: TerminalAction[] = [];
+  const push = (command: string, desc: string) => {
+    const key = command.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    actions.push({ command, desc });
+  };
+  const pingTargets = (): { ip: string; host: string }[] => {
+    const map = new Map<string, string>();
+    allDevices.forEach((item) => {
+      item.interfaces.forEach((iface) => {
+        if (iface.ip && !map.has(iface.ip)) map.set(iface.ip, item.hostname || item.name);
+      });
+    });
+    return [...map.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([ip, host]) => ({ ip, host }));
+  };
+
+  if (isHost(device)) {
+    push('ipconfig', 'Afficher IP, masque et passerelle');
+    push('ipconfig /all', 'Afficher la configuration complète');
+    push('help', 'Afficher l’aide');
+    push('clear', 'Effacer l’écran');
+    pingTargets().forEach(({ ip, host }) =>
+      push(`ping ${ip}`, `Tester la connectivité vers ${host} (${ip})`),
+    );
+    return actions;
+  }
+
+  const defs = buildModeDefs(session.mode, device, session);
+  for (const def of defs) {
+    if (def.usage.startsWith('ping ')) {
+      pingTargets().forEach(({ ip, host }) =>
+        push(`ping ${ip}`, `Tester la connectivité vers ${host} (${ip})`),
+      );
+      continue;
+    }
+    const commands = expandDefToCommands(def, device, session.mode);
+    if (!commands) continue;
+    for (const command of commands) push(command, def.desc);
+  }
+  return actions;
+}
+
+export function completeTerminalInput(
+  device: Device,
+  session: CliSession,
+  allDevices: Device[],
+  input: string,
+): string[] {
+  const prefix = input.trimStart().replace(/\s+/g, ' ').toLowerCase();
+  if (!prefix) return [];
+  const matches = new Set<string>();
+  for (const action of getTerminalActions(device, session, allDevices)) {
+    if (action.command.toLowerCase().startsWith(prefix)) matches.add(action.command);
+  }
+  return [...matches];
+}

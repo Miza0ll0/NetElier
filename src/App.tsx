@@ -1,5 +1,7 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import Layout from './components/Layout';
+import { LogoMark } from './components/Logo';
 import Home from './pages/Home';
 import Labs from './pages/Labs';
 import LabWorkspace from './pages/LabWorkspace';
@@ -13,6 +15,9 @@ import CyberRoom from './pages/CyberRoom';
 import LinuxHome from './pages/LinuxHome';
 import Courses from './pages/Courses';
 import CourseLesson from './pages/CourseLesson';
+import AuthPage from './pages/AuthPage';
+import Admin from './pages/Admin';
+import { useAuth } from './lib/auth';
 
 function NotFound() {
   return (
@@ -27,7 +32,56 @@ function NotFound() {
   );
 }
 
+function AuthLoadingScreen() {
+  return (
+    <div className="auth-shell">
+      <div className="auth-card auth-loading">
+        <RefreshCw size={20} className="spin" />
+        <span>Vérification de votre session…</span>
+      </div>
+    </div>
+  );
+}
+
+function AuthErrorScreen({ code, onRetry }: { code: string | null; onRetry: () => void }) {
+  const message =
+    code === 'database_not_configured'
+      ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
+      : "Impossible de joindre le serveur pour vérifier votre session. Vérifiez votre connexion, puis réessayez.";
+
+  return (
+    <div className="auth-shell">
+      <div className="auth-card">
+        <div className="auth-brand">
+          <LogoMark size={42} />
+          <div>
+            <strong>
+              Netelier<span className="brand-dot">.</span>
+            </strong>
+            <small>L'atelier réseau</small>
+          </div>
+        </div>
+        <h1>Connexion indisponible</h1>
+        <p className="auth-lede">{message}</p>
+        <p className="auth-note">
+          Les comptes et la progression passent par les fonctions Netlify et la base Neon. Si vous
+          ouvrez un aperçu sans base de données, utilisez le site déployé sur Netlify.
+        </p>
+        <button type="button" className="btn btn-primary btn-full" onClick={onRetry}>
+          <RefreshCw size={15} /> Réessayer
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  const { user, status, error, retry } = useAuth();
+
+  if (status === 'loading') return <AuthLoadingScreen />;
+  if (status === 'error') return <AuthErrorScreen code={error} onRetry={retry} />;
+  if (!user) return <AuthPage />;
+
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -47,6 +101,7 @@ export default function App() {
         <Route path="/entrainement" element={<Navigate to="/entrainement/sous-reseaux" replace />} />
         <Route path="/entrainement/sous-reseaux" element={<Training mode="subnet" />} />
         <Route path="/entrainement/quiz-cli" element={<Training mode="quiz" />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

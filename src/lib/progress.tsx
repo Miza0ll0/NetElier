@@ -8,14 +8,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useAuth } from './auth';
 
-const STORAGE_KEY = 'netelier:progress:v1';
-const SYNC_KEY = 'netelier:sync:v1';
+const STORAGE_PREFIX = 'netelier:progress:v2:';
 const API_URL = '/api/progress';
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 8;
 
-export type SyncStatus = 'off' | 'loading' | 'saving' | 'saved' | 'error';
+export type SaveStatus = 'off' | 'loading' | 'saving' | 'saved' | 'error';
 
 interface ProgressState {
   labs: Record<string, string>;
@@ -44,12 +42,8 @@ interface ProgressContextValue extends ProgressState {
   recordSubnetAnswer: (correct: boolean, streakAfterAnswer: number) => void;
   isLessonDone: (lessonId: string) => boolean;
   markLessonDone: (lessonId: string) => void;
-  syncCode: string | null;
-  syncStatus: SyncStatus;
-  syncError: string | null;
-  createSyncCode: () => Promise<void>;
-  connectSyncCode: (code: string) => Promise<boolean>;
-  disconnectSync: () => void;
+  saveStatus: SaveStatus;
+  saveError: string | null;
   syncNow: () => Promise<void>;
 }
 
@@ -91,55 +85,17 @@ function normalizeState(parsed: Partial<ProgressState> | null | undefined): Prog
   };
 }
 
-function loadState(): ProgressState {
+function storageKey(userId: number): string {
+  return `${STORAGE_PREFIX}${userId}`;
+}
+
+function loadState(userId: number): ProgressState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey(userId));
     if (!raw) return defaultState;
     return normalizeState(JSON.parse(raw) as Partial<ProgressState>);
   } catch {
     return defaultState;
-  }
-}
-
-function normalizeSyncCode(input: string): string {
-  return input.toUpperCase().replace(/[^A-Z0-9]/g, '');
-}
-
-function isValidCode(code: string): boolean {
-  return /^[A-Z0-9]{8}$/.test(code);
-}
-
-export function formatSyncCode(code: string): string {
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
-}
-
-function generateSyncCode(): string {
-  const bytes = new Uint8Array(CODE_LENGTH);
-  crypto.getRandomValues(bytes);
-  let code = '';
-  for (let i = 0; i < CODE_LENGTH; i += 1) {
-    code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  }
-  return code;
-}
-
-function loadSyncCode(): string | null {
-  try {
-    const raw = localStorage.getItem(SYNC_KEY);
-    if (!raw) return null;
-    const code = normalizeSyncCode(raw);
-    return isValidCode(code) ? code : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveSyncCode(code: string | null) {
-  try {
-    if (code) localStorage.setItem(SYNC_KEY, code);
-    else localStorage.removeItem(SYNC_KEY);
-  } catch {
-    // Le stockage local peut être indisponible (navigation privée stricte).
   }
 }
 
@@ -181,29 +137,34 @@ async function errorCodeFromResponse(res: Response): Promise<string> {
   } catch {
     // Réponse non JSON (par exemple une page HTML).
   }
-  return res.status === 503 ? 'database_not_configured' : 'sync_unavailable';
+  if (res.status === 401) return 'unauthenticated';
+  if (res.status === 503) return 'database_not_configured';
+  return 'sync_unavailable';
 }
 
-async function fetchRemote(code: string): Promise<ProgressState | null> {
-  const res = await fetch(`${API_URL}?code=${encodeURIComponent(code)}`, {
+async function fetchRemote(): Promise<ProgressState | null> {
+  const res = await fetch(API_URL, {
     headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
   });
-  if (res.status === 404) return null;
   if (!res.ok) throw new Error(await errorCodeFromResponse(res));
   try {
-    const payload = (await res.json()) as { progress?: Partial<ProgressState> };
+    const payload = (await res.json()) as { progress?: Partial<ProgressState> | null };
     if (!payload || typeof payload !== 'object') throw new Error('sync_unavailable');
+    if (payload.progress == null) return null;
     return normalizeState(payload.progress);
   } catch {
-    throw new Error(res.status === 503 ? 'database_not_configured' : 'sync_unavailable');
+    throw new Error('sync_unavailable');
   }
 }
 
-async function pushRemote(code: string, state: ProgressState): Promise<void> {
+async function pushRemote(state: ProgressState): Promise<void> {
   const res = await fetch(API_URL, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ code, progress: state }),
+    credentials: 'same-origin',
+    body: JSON.stringify({ progress: state }),
   });
   if (!res.ok) throw new Error(await errorCodeFromResponse(res));
 }
@@ -216,154 +177,124 @@ function syncErrorCode(error: unknown): string {
 const ProgressContext = createContext<ProgressContextValue | null>(null);
 
 export function ProgressProvider({ children }: { children: ReactNode }) {
-  const [progress, setProgress] = useState<ProgressState>(loadState);
-  const [syncCode, setSyncCode] = useState<string | null>(loadSyncCode);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => (loadSyncCode() ? 'loading' : 'off'));
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+
+  const [progress, setProgress] = useState<ProgressState>(defaultState);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('off');
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const progressRef = useRef(progress);
   progressRef.current = progress;
-  const syncedRef = useRef(false);
+  const userIdRef = useRef<number | null>(userId);
+  userIdRef.current = userId;
+  const readyRef = useRef(false);
   const lastSavedRef = useRef('');
   const syncSeqRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-    } catch {
-      // Le stockage local peut être indisponible (navigation privée stricte).
-    }
-  }, [progress]);
-
-  const pullAndMerge = useCallback(async (code: string, initial = false) => {
-    const token = syncSeqRef.current + 1;
-    syncSeqRef.current = token;
-    if (!initial) setSyncStatus('loading');
-    try {
-      const remote = await fetchRemote(code);
-      if (token !== syncSeqRef.current) return;
-      const merged = remote ? mergeProgress(progressRef.current, remote) : progressRef.current;
-      if (remote) setProgress(merged);
-      lastSavedRef.current = JSON.stringify(merged);
-      await pushRemote(code, merged);
-      if (token !== syncSeqRef.current) return;
-      setSyncError(null);
-      setSyncStatus('saved');
-      syncedRef.current = true;
-    } catch (error) {
-      if (token !== syncSeqRef.current) return;
-      setSyncError(syncErrorCode(error));
-      setSyncStatus('error');
-      syncedRef.current = true;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!syncCode) {
-      syncedRef.current = false;
-      setSyncStatus('off');
-      return;
-    }
-    syncedRef.current = false;
-    void pullAndMerge(syncCode, true);
-  }, [syncCode, pullAndMerge]);
-
-  useEffect(() => {
-    if (!syncCode || !syncedRef.current) return;
-    const serialized = JSON.stringify(progress);
-    if (serialized === lastSavedRef.current) return;
-    if (pushTimerRef.current !== null) window.clearTimeout(pushTimerRef.current);
-    const code = syncCode;
-    pushTimerRef.current = window.setTimeout(() => {
-      pushTimerRef.current = null;
-      setSyncStatus('saving');
-      pushRemote(code, progress)
-        .then(() => {
-          lastSavedRef.current = serialized;
-          setSyncError(null);
-          setSyncStatus('saved');
-        })
-        .catch((error) => {
-          setSyncError(syncErrorCode(error));
-          setSyncStatus('error');
-        });
-    }, 1200);
-    return () => {
-      if (pushTimerRef.current !== null) {
-        window.clearTimeout(pushTimerRef.current);
-        pushTimerRef.current = null;
-      }
-    };
-  }, [progress, syncCode]);
-
-  const createSyncCode = useCallback(async () => {
-    setSyncError(null);
-    setSyncStatus('saving');
-    const code = generateSyncCode();
-    const state = progressRef.current;
-    try {
-      await pushRemote(code, state);
-      saveSyncCode(code);
-      lastSavedRef.current = JSON.stringify(state);
-      syncedRef.current = true;
-      setSyncCode(code);
-      setSyncStatus('saved');
-    } catch (error) {
-      setSyncError(syncErrorCode(error));
-      setSyncStatus('off');
-    }
-  }, []);
-
-  const connectSyncCode = useCallback(async (input: string): Promise<boolean> => {
-    const code = normalizeSyncCode(input);
-    if (!isValidCode(code)) {
-      setSyncError('invalid_code');
-      return false;
-    }
-    setSyncError(null);
-    setSyncStatus('loading');
-    try {
-      const remote = await fetchRemote(code);
-      if (!remote) {
-        setSyncError('not_found');
-        setSyncStatus('off');
-        return false;
-      }
-      const merged = mergeProgress(progressRef.current, remote);
-      setProgress(merged);
-      progressRef.current = merged;
-      saveSyncCode(code);
-      lastSavedRef.current = '';
-      syncSeqRef.current += 1;
-      syncedRef.current = false;
-      setSyncCode(code);
-      return true;
-    } catch (error) {
-      setSyncError(syncErrorCode(error));
-      setSyncStatus('off');
-      return false;
-    }
-  }, []);
-
-  const disconnectSync = useCallback(() => {
-    syncSeqRef.current += 1;
+  const clearTimer = () => {
     if (pushTimerRef.current !== null) {
       window.clearTimeout(pushTimerRef.current);
       pushTimerRef.current = null;
     }
-    saveSyncCode(null);
-    syncedRef.current = false;
+  };
+
+  useEffect(() => {
+    syncSeqRef.current += 1;
+    const seq = syncSeqRef.current;
+    clearTimer();
+    readyRef.current = false;
     lastSavedRef.current = '';
-    setSyncCode(null);
-    setSyncStatus('off');
-    setSyncError(null);
-  }, []);
+
+    if (userId === null) {
+      progressRef.current = defaultState;
+      setProgress(defaultState);
+      setSaveStatus('off');
+      setSaveError(null);
+      return;
+    }
+
+    const cached = loadState(userId);
+    progressRef.current = cached;
+    setProgress(cached);
+    setSaveStatus('loading');
+    setSaveError(null);
+
+    void (async () => {
+      try {
+        const remote = await fetchRemote();
+        if (seq !== syncSeqRef.current) return;
+        const merged = remote ? mergeProgress(cached, remote) : cached;
+        progressRef.current = merged;
+        lastSavedRef.current = remote ? JSON.stringify(remote) : '';
+        readyRef.current = true;
+        setProgress(merged);
+        setSaveStatus('saved');
+      } catch (error) {
+        if (seq !== syncSeqRef.current) return;
+        lastSavedRef.current = JSON.stringify(cached);
+        readyRef.current = true;
+        setSaveError(syncErrorCode(error));
+        setSaveStatus('error');
+      }
+    })();
+  }, [userId]);
+
+  useEffect(() => {
+    if (userId === null) return;
+    try {
+      localStorage.setItem(storageKey(userId), JSON.stringify(progress));
+    } catch {
+      // Le stockage local peut être indisponible (navigation privée stricte).
+    }
+    if (!readyRef.current) return;
+    const serialized = JSON.stringify(progress);
+    if (serialized === lastSavedRef.current) return;
+    clearTimer();
+    const seq = syncSeqRef.current;
+    pushTimerRef.current = window.setTimeout(() => {
+      pushTimerRef.current = null;
+      setSaveStatus('saving');
+      pushRemote(progress)
+        .then(() => {
+          if (seq !== syncSeqRef.current) return;
+          lastSavedRef.current = serialized;
+          setSaveError(null);
+          setSaveStatus('saved');
+        })
+        .catch((error) => {
+          if (seq !== syncSeqRef.current) return;
+          setSaveError(syncErrorCode(error));
+          setSaveStatus('error');
+        });
+    }, 1200);
+    return clearTimer;
+  }, [progress, userId]);
 
   const syncNow = useCallback(async () => {
-    if (!syncCode) return;
-    await pullAndMerge(syncCode);
-  }, [syncCode, pullAndMerge]);
+    if (userIdRef.current === null) return;
+    const seq = syncSeqRef.current;
+    clearTimer();
+    setSaveStatus('loading');
+    try {
+      const remote = await fetchRemote();
+      if (seq !== syncSeqRef.current) return;
+      const merged = remote ? mergeProgress(progressRef.current, remote) : progressRef.current;
+      progressRef.current = merged;
+      lastSavedRef.current = JSON.stringify(merged);
+      readyRef.current = true;
+      setProgress(merged);
+      await pushRemote(merged);
+      if (seq !== syncSeqRef.current) return;
+      setSaveError(null);
+      setSaveStatus('saved');
+    } catch (error) {
+      if (seq !== syncSeqRef.current) return;
+      setSaveError(syncErrorCode(error));
+      setSaveStatus('error');
+    }
+  }, []);
 
   const markLabComplete = useCallback((labId: string) => {
     setProgress((prev) => {
@@ -450,12 +381,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       recordSubnetAnswer,
       isLessonDone: (lessonId: string) => Boolean(progress.lessons[lessonId]),
       markLessonDone,
-      syncCode,
-      syncStatus,
-      syncError,
-      createSyncCode,
-      connectSyncCode,
-      disconnectSync,
+      saveStatus,
+      saveError,
       syncNow,
     }),
     [
@@ -467,12 +394,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       recordQuiz,
       recordSubnetAnswer,
       markLessonDone,
-      syncCode,
-      syncStatus,
-      syncError,
-      createSyncCode,
-      connectSyncCode,
-      disconnectSync,
+      saveStatus,
+      saveError,
       syncNow,
     ],
   );

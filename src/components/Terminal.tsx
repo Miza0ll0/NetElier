@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Terminal as TerminalIcon, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ListChecks, Terminal as TerminalIcon, X, Zap } from 'lucide-react';
 import type { CliSession, Device } from '../types';
 import { getPrompt } from '../lib/network';
+import { completeTerminalInput, getTerminalActions } from '../lib/cli';
 
 interface TerminalPanelProps {
   device: Device;
@@ -10,6 +11,24 @@ interface TerminalPanelProps {
   quickCommands: string[];
   onSelectDevice: (deviceId: string) => void;
   onCommand: (raw: string) => void;
+}
+
+function commonPrefix(values: string[]): string {
+  if (values.length === 0) return '';
+  let prefix = values[0];
+  for (const value of values.slice(1)) {
+    let index = 0;
+    while (
+      index < prefix.length &&
+      index < value.length &&
+      prefix[index].toLowerCase() === value[index].toLowerCase()
+    ) {
+      index += 1;
+    }
+    prefix = prefix.slice(0, index);
+    if (!prefix) break;
+  }
+  return prefix;
 }
 
 export default function TerminalPanel({
@@ -22,10 +41,16 @@ export default function TerminalPanel({
 }: TerminalPanelProps) {
   const [input, setInput] = useState('');
   const [historyPos, setHistoryPos] = useState<number | null>(null);
+  const [showActions, setShowActions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const tabRef = useRef(-1);
 
   const prompt = getPrompt(device, session);
+  const actions = useMemo(
+    () => getTerminalActions(device, session, devices),
+    [device, session, devices],
+  );
 
   const focusInput = () => {
     inputRef.current?.focus({ preventScroll: true });
@@ -39,6 +64,7 @@ export default function TerminalPanel({
   useEffect(() => {
     setInput('');
     setHistoryPos(null);
+    tabRef.current = -1;
     const timer = window.setTimeout(() => {
       if (window.matchMedia('(pointer: fine)').matches) focusInput();
       scrollToBottom();
@@ -56,13 +82,56 @@ export default function TerminalPanel({
     onCommand(value);
     setInput('');
     setHistoryPos(null);
+    tabRef.current = -1;
     window.requestAnimationFrame(() => {
       focusInput();
       scrollToBottom();
     });
   };
 
+  const fillAction = (command: string) => {
+    setInput(command);
+    setShowActions(false);
+    setHistoryPos(null);
+    tabRef.current = -1;
+    window.requestAnimationFrame(() => {
+      focusInput();
+      scrollToBottom();
+    });
+  };
+
+  const handleTab = () => {
+    const matches = completeTerminalInput(device, session, devices, input);
+    if (matches.length === 0) return;
+
+    if (matches.length === 1) {
+      tabRef.current = -1;
+      setInput(`${matches[0]} `);
+      return;
+    }
+
+    const normalized = input.trimStart().replace(/\s+/g, ' ');
+    const prefix = commonPrefix(matches);
+    if (
+      prefix.length > normalized.length &&
+      prefix.toLowerCase().startsWith(normalized.toLowerCase())
+    ) {
+      tabRef.current = -1;
+      setInput(prefix);
+      return;
+    }
+
+    const next = (tabRef.current + 1) % matches.length;
+    tabRef.current = next;
+    setInput(matches[next]);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      handleTab();
+      return;
+    }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       const history = session.history;
@@ -85,6 +154,7 @@ export default function TerminalPanel({
     } else if (event.key === 'Escape') {
       setInput('');
       setHistoryPos(null);
+      setShowActions(false);
     }
   };
 
@@ -110,6 +180,15 @@ export default function TerminalPanel({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          className={`actions-toggle ${showActions ? 'is-active' : ''}`}
+          onClick={() => setShowActions((value) => !value)}
+          aria-expanded={showActions}
+          aria-controls="terminal-actions-panel"
+        >
+          <ListChecks size={13} /> Actions
+        </button>
       </div>
 
       <div className="quick-bar">
@@ -136,6 +215,41 @@ export default function TerminalPanel({
           ))}
         </div>
       </div>
+
+      {showActions && (
+        <div className="actions-panel" id="terminal-actions-panel">
+          <div className="actions-head">
+            <span>
+              <ListChecks size={12} /> Actions prêtes — cliquez pour remplir la commande
+            </span>
+            <button
+              type="button"
+              className="actions-close"
+              onClick={() => setShowActions(false)}
+              aria-label="Fermer les actions"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="actions-list" role="list">
+            {actions.map((action) => (
+              <button
+                key={action.command}
+                type="button"
+                role="listitem"
+                className="action-cmd"
+                onClick={() => fillAction(action.command)}
+              >
+                <code>{action.command}</code>
+                <span>{action.desc}</span>
+              </button>
+            ))}
+            {actions.length === 0 && (
+              <span className="actions-empty">Aucune action pré-remplie dans ce mode.</span>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="terminal-body">
         <div
@@ -165,9 +279,12 @@ export default function TerminalPanel({
             ref={inputRef}
             className="term-input"
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              tabRef.current = -1;
+            }}
             onKeyDown={handleKeyDown}
-            placeholder="Tapez une commande… (en, conf t, sh run, ? pour l’aide)"
+            placeholder="Tapez une commande… (Tab pour compléter, Actions pour la liste)"
             aria-label={`Commande pour ${device.hostname}`}
             autoCapitalize="off"
             autoCorrect="off"

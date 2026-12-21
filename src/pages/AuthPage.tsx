@@ -1,0 +1,182 @@
+import { useState, type FormEvent } from 'react';
+import { AlertTriangle, LogIn, UserPlus, UserRound } from 'lucide-react';
+import { LogoMark } from '../components/Logo';
+import { useAuth } from '../lib/auth';
+
+const ERROR_MESSAGES: Record<string, string> = {
+  invalid_credentials: 'E-mail ou mot de passe incorrect.',
+  email_taken: 'Un compte existe déjà avec cet e-mail.',
+  weak_password: 'Le mot de passe doit contenir au moins 8 caractères.',
+  invalid_email: 'Adresse e-mail invalide.',
+  invalid_name: 'Le nom doit contenir au moins 2 caractères.',
+  database_not_configured:
+    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
+  sync_unavailable: 'Connexion au serveur impossible pour le moment. Réessayez dans un instant.',
+  server_error: 'Le serveur a rencontré une erreur. Réessayez dans un instant.',
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export default function AuthPage() {
+  const { login, register } = useAuth();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setError(null);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('invalid_email');
+      return;
+    }
+    if (mode === 'register' && name.trim().length < 2) {
+      setError('invalid_name');
+      return;
+    }
+    if (mode === 'register' && password.length < 8) {
+      setError('weak_password');
+      return;
+    }
+    if (!password) {
+      setError('invalid_credentials');
+      return;
+    }
+
+    setBusy(true);
+    const code =
+      mode === 'register'
+        ? await register(name.trim(), trimmedEmail, password)
+        : await login(trimmedEmail, password);
+    setBusy(false);
+    if (code) setError(code);
+  };
+
+  const errorText = error ? (ERROR_MESSAGES[error] ?? ERROR_MESSAGES.sync_unavailable) : null;
+
+  return (
+    <div className="auth-shell">
+      <div className="auth-card">
+        <div className="auth-brand">
+          <LogoMark size={42} />
+          <div>
+            <strong>
+              Netelier<span className="brand-dot">.</span>
+            </strong>
+            <small>L'atelier réseau</small>
+          </div>
+        </div>
+
+        <h1>{mode === 'login' ? 'Connexion à votre espace' : 'Créer votre compte'}</h1>
+        <p className="auth-lede">
+          {mode === 'login'
+            ? 'Connectez-vous pour retrouver votre progression : labs, leçons, tickets, salles et scores.'
+            : 'Votre compte garde votre progression dans la base de données du site. Le même e-mail suffit pour la retrouver sur un autre appareil.'}
+        </p>
+
+        <div className="auth-tabs" role="tablist" aria-label="Connexion ou création de compte">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={`auth-tab ${mode === 'login' ? 'is-active' : ''}`}
+            onClick={() => switchMode('login')}
+          >
+            Se connecter
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={`auth-tab ${mode === 'register' ? 'is-active' : ''}`}
+            onClick={() => switchMode('register')}
+          >
+            Créer un compte
+          </button>
+        </div>
+
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {mode === 'register' && (
+            <label className="auth-field">
+              <span>Nom affiché</span>
+              <div className="auth-input-wrap">
+                <UserRound size={15} />
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ex. Camille Martin"
+                  autoComplete="name"
+                  maxLength={60}
+                />
+              </div>
+            </label>
+          )}
+
+          <label className="auth-field">
+            <span>E-mail</span>
+            <div className="auth-input-wrap">
+              <UserRound size={15} />
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="vous@exemple.fr"
+                autoComplete="email"
+                maxLength={254}
+                spellCheck={false}
+              />
+            </div>
+          </label>
+
+          <label className="auth-field">
+            <span>Mot de passe</span>
+            <div className="auth-input-wrap">
+              <UserRound size={15} />
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={mode === 'register' ? 'Au moins 8 caractères' : 'Votre mot de passe'}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                maxLength={200}
+              />
+            </div>
+          </label>
+
+          {errorText && (
+            <div className="auth-error" role="alert">
+              <AlertTriangle size={14} />
+              <span>{errorText}</span>
+            </div>
+          )}
+
+          <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+            {mode === 'register' ? <UserPlus size={15} /> : <LogIn size={15} />}
+            {busy
+              ? 'Veuillez patienter…'
+              : mode === 'register'
+                ? 'Créer mon compte'
+                : 'Se connecter'}
+          </button>
+        </form>
+
+        <p className="auth-note">
+          Le premier compte créé devient administrateur : il voit la liste des utilisateurs inscrits
+          et leur progression dans la page « Utilisateurs ».
+        </p>
+      </div>
+    </div>
+  );
+}

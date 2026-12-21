@@ -6,14 +6,17 @@ import '@fontsource-variable/space-grotesk';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import App from './App';
+import { AuthProvider } from './lib/auth';
 import { ProgressProvider } from './lib/progress';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <ProgressProvider>
-        <App />
-      </ProgressProvider>
+      <AuthProvider>
+        <ProgressProvider>
+          <App />
+        </ProgressProvider>
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 );

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Terminal as TerminalIcon, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ListChecks, Terminal as TerminalIcon, X, Zap } from 'lucide-react';
 import type { CyberRoom } from '../data/cyber';
 import {
   createCyberSession,
@@ -8,15 +8,70 @@ import {
   type CyberSession,
 } from '../lib/cyber';
 
+const BASE_ACTIONS: { command: string; desc: string }[] = [
+  { command: 'ls', desc: 'Lister le dossier courant' },
+  { command: 'ls -la', desc: 'Lister tous les fichiers avec les droits' },
+  { command: 'pwd', desc: 'Afficher le dossier courant' },
+  { command: 'cd', desc: 'Changer de dossier (ex. cd logs)' },
+  { command: 'cat', desc: 'Lire un fichier' },
+  { command: 'grep', desc: 'Chercher un texte dans un fichier' },
+  { command: 'find', desc: 'Chercher des fichiers' },
+  { command: 'head', desc: 'Afficher le début d’un fichier' },
+  { command: 'tail', desc: 'Afficher la fin d’un fichier' },
+  { command: 'wc -l', desc: 'Compter les lignes' },
+  { command: 'ssh', desc: 'Se connecter à une machine distante' },
+  { command: 'curl', desc: 'Interroger un site ou une URL' },
+  { command: 'nmap', desc: 'Scanner des ports ou des services' },
+  { command: 'ip a', desc: 'Afficher les adresses réseau' },
+  { command: 'ss -tulpn', desc: 'Afficher les ports en écoute' },
+  { command: 'ps aux', desc: 'Afficher les processus' },
+  { command: 'help', desc: 'Afficher l’aide' },
+  { command: 'clear', desc: 'Effacer l’écran' },
+];
+
+function commonPrefix(values: string[]): string {
+  if (values.length === 0) return '';
+  let prefix = values[0];
+  for (const value of values.slice(1)) {
+    let index = 0;
+    while (
+      index < prefix.length &&
+      index < value.length &&
+      prefix[index].toLowerCase() === value[index].toLowerCase()
+    ) {
+      index += 1;
+    }
+    prefix = prefix.slice(0, index);
+    if (!prefix) break;
+  }
+  return prefix;
+}
+
 export default function CyberConsole({ room }: { room: CyberRoom }) {
   const [session, setSession] = useState<CyberSession>(() => createCyberSession(room));
   const [input, setInput] = useState('');
   const [historyPos, setHistoryPos] = useState<number | null>(null);
+  const [showActions, setShowActions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const tabRef = useRef(-1);
 
   const machine = room.machines[session.machineId] ?? room.machines[room.entryMachine];
   const prompt = getCyberPrompt(room, session);
+
+  const actions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { command: string; desc: string }[] = [];
+    const add = (command: string, desc: string) => {
+      const key = command.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ command, desc });
+    };
+    room.quickCommands.forEach((command) => add(command, 'Raccourci de la salle'));
+    BASE_ACTIONS.forEach((action) => add(action.command, action.desc));
+    return list;
+  }, [room]);
 
   const focusInput = () => {
     inputRef.current?.focus({ preventScroll: true });
@@ -45,13 +100,57 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
     setSession((previous) => executeCyberCommand(room, previous, trimmed));
     setInput('');
     setHistoryPos(null);
+    tabRef.current = -1;
     window.requestAnimationFrame(() => {
       focusInput();
       scrollToBottom();
     });
   };
 
+  const fillAction = (command: string) => {
+    setInput(command);
+    setShowActions(false);
+    setHistoryPos(null);
+    tabRef.current = -1;
+    window.requestAnimationFrame(() => {
+      focusInput();
+      scrollToBottom();
+    });
+  };
+
+  const handleTab = () => {
+    const prefix = input.trimStart().replace(/\s+/g, ' ').toLowerCase();
+    if (!prefix) return;
+    const matches = actions
+      .map((action) => action.command)
+      .filter((command) => command.toLowerCase().startsWith(prefix));
+    if (matches.length === 0) return;
+
+    if (matches.length === 1) {
+      tabRef.current = -1;
+      setInput(`${matches[0]} `);
+      return;
+    }
+
+    const normalized = input.trimStart().replace(/\s+/g, ' ');
+    const common = commonPrefix(matches);
+    if (common.length > normalized.length && common.toLowerCase().startsWith(normalized.toLowerCase())) {
+      tabRef.current = -1;
+      setInput(common);
+      return;
+    }
+
+    const next = (tabRef.current + 1) % matches.length;
+    tabRef.current = next;
+    setInput(matches[next]);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      handleTab();
+      return;
+    }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       const history = session.history;
@@ -74,6 +173,7 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
     } else if (event.key === 'Escape') {
       setInput('');
       setHistoryPos(null);
+      setShowActions(false);
     }
   };
 
@@ -84,10 +184,21 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
           <TerminalIcon size={15} />
           <span>Console — {machine.hostname}</span>
         </div>
-        <span className="cyber-local-badge">
-          <i />
-          simulateur local
-        </span>
+        <div className="terminal-head-actions">
+          <span className="cyber-local-badge">
+            <i />
+            simulateur local
+          </span>
+          <button
+            type="button"
+            className={`actions-toggle ${showActions ? 'is-active' : ''}`}
+            onClick={() => setShowActions((value) => !value)}
+            aria-expanded={showActions}
+            aria-controls="cyber-actions-panel"
+          >
+            <ListChecks size={13} /> Actions
+          </button>
+        </div>
       </div>
 
       <div className="quick-bar">
@@ -108,6 +219,38 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
           ))}
         </div>
       </div>
+
+      {showActions && (
+        <div className="actions-panel" id="cyber-actions-panel">
+          <div className="actions-head">
+            <span>
+              <ListChecks size={12} /> Actions prêtes — cliquez pour remplir la commande
+            </span>
+            <button
+              type="button"
+              className="actions-close"
+              onClick={() => setShowActions(false)}
+              aria-label="Fermer les actions"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="actions-list" role="list">
+            {actions.map((action) => (
+              <button
+                key={action.command}
+                type="button"
+                role="listitem"
+                className="action-cmd"
+                onClick={() => fillAction(action.command)}
+              >
+                <code>{action.command}</code>
+                <span>{action.desc}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="terminal-body">
         <div
@@ -137,9 +280,12 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
             ref={inputRef}
             className="term-input"
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              tabRef.current = -1;
+            }}
             onKeyDown={handleKeyDown}
-            placeholder="Tapez une commande… (help)"
+            placeholder="Tapez une commande… (Tab pour compléter, Actions pour la liste)"
             aria-label={`Commande pour ${machine.hostname}`}
             autoCapitalize="off"
             autoCorrect="off"

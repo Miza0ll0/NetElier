@@ -8,12 +8,14 @@ import {
   FlaskConical,
   GraduationCap,
   Home,
-  LockOpen,
+  LogOut,
   Menu,
   Route as RouteIcon,
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  UserRound,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import { cyberRooms } from '../data/cyber';
 import { linuxRooms } from '../data/linuxRooms';
 import { getLessonById } from '../data/courses';
 import { useProgress } from '../lib/progress';
+import { useAuth } from '../lib/auth';
 
 interface NavItem {
   to: string;
@@ -44,6 +47,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/simulateur', label: 'Simulateur libre', icon: Boxes },
   { to: '/entrainement/sous-reseaux', label: 'Entraînement', icon: Dumbbell, match: '/entrainement' },
 ];
+
+const ADMIN_NAV: NavItem = { to: '/admin', label: 'Utilisateurs', icon: Users };
 
 function getCrumbs(pathname: string): string[] {
   if (pathname === '/') return ['Accueil'];
@@ -78,6 +83,7 @@ function getCrumbs(pathname: string): string[] {
     return ['Cours & labs', found?.lesson.title ?? 'Leçon introuvable'];
   }
   if (pathname === '/parcours') return ['Parcours'];
+  if (pathname === '/admin') return ['Administration', 'Utilisateurs']; 
   if (pathname === '/simulateur') return ['Simulateur libre'];
   if (pathname.startsWith('/entrainement')) {
     return ['Entraînement', pathname.includes('quiz') ? 'Quiz CLI' : 'Sous-réseaux'];
@@ -88,8 +94,10 @@ function getCrumbs(pathname: string): string[] {
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const { isLabDone } = useProgress();
+  const { user } = useAuth();
   const completedLabs = labs.filter((lab) => isLabDone(lab.id)).length;
   const percent = Math.round((completedLabs / labs.length) * 100);
+  const navItems = user?.isAdmin ? [...NAV_ITEMS, ADMIN_NAV] : NAV_ITEMS;
 
   return (
     <div className="sidebar-inner">
@@ -104,7 +112,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       <div className="sidebar-label">Explorer</div>
       <nav className="sidebar-nav" aria-label="Navigation principale">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const active = item.match
             ? pathname.startsWith(item.match)
@@ -146,13 +154,13 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </span>
       </Link>
 
-      <div className="sidebar-free">
+      <div className="sidebar-free sidebar-account">
         <div className="sidebar-free-icon">
-          <LockOpen size={16} />
+          <UserRound size={16} />
         </div>
         <div>
-          <strong>100 % gratuit</strong>
-          <span>Sans compte. Sans limite.</span>
+          <strong>{user?.name ?? 'Compte'}</strong>
+          <span>{user?.isAdmin ? 'Administrateur' : 'Compte gratuit'}</span>
         </div>
       </div>
     </div>
@@ -162,7 +170,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 export default function Layout() {
   const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { isLabDone, syncCode } = useProgress();
+  const { isLabDone } = useProgress();
+  const { user, logout } = useAuth();
   const completedLabs = labs.filter((lab) => isLabDone(lab.id)).length;
   const crumbs = getCrumbs(pathname);
 
@@ -212,12 +221,21 @@ export default function Layout() {
           <div className="topbar-meta">
             <span className="topbar-chip">
               <ShieldCheck size={14} />
-              {syncCode ? 'Progression en ligne' : 'Progression locale'}
+              {user?.name ?? 'Compte'}
             </span>
             <span className="topbar-chip accent">
               <CircleCheckBig size={14} />
               {completedLabs}/{labs.length} labs
             </span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void logout()}
+              aria-label="Se déconnecter"
+              title="Se déconnecter"
+            >
+              <LogOut size={17} />
+            </button>
           </div>
         </header>
         <main className="main-area">
