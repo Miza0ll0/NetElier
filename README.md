@@ -56,7 +56,7 @@ Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticke
 - **CLI Cisco simulé** : modes `>` (utilisateur), `#` (privilégié), `(config)`, `(config-if)`, `(config-vlan)`, `(config-line)`, `(config-std-nacl)` / `(config-ext-nacl)`. Abréviations IOS (`en`, `conf t`, `sh run`…), aide `?`, historique avec flèches haut/bas.
 - **Topologie vivante** : chaque lien s'illumine quand un ping passe ; les échecs sont expliqués (pas d'IP, pas de route, VLAN, trunk, ACL, TTL, boucle, retour manquant…).
 - **Bouton « Actions »** : dans le terminal réseau et la console Linux/cyber, il ouvre la liste des commandes prêtes pour le mode et l'équipement en cours. Un clic remplit la commande sans l'exécuter.
-- **Touche Tab** : complète ou fait défiler les commandes possibles (réseau et Linux).
+- **Touche Tab** : complète ou fait défiler les commandes possibles (réseau et Linux). Dans la console Linux, Tab complète aussi les chemins de fichiers et de dossiers (`cd sau` + Tab donne `cd sauvegardes/`).
 - **Raccourcis** : boutons de commandes fréquentes au-dessus du terminal.
 
 ### Comptes et progression

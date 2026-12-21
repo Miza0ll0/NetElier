@@ -253,7 +253,7 @@ Les sorties imitent un shell Linux réel : erreurs « Aucun fichier ou dossier d
 
 - Affiche le prompt, l'historique, la sortie colorée (entrée, sortie, succès, erreur, avertissement).
 - Bouton **Actions** : liste `quickCommands` de la salle puis les commandes de base (`ls`, `ls -la`, `pwd`, `cd`, `cat`, `grep`, `find`, `head`, `tail`, `wc -l`, `ssh`, `curl`, `nmap`, `ip a`, `ss -tulpn`, `ps aux`, `help`, `clear`). Un clic remplit la saisie.
-- Touche Tab : complète ou fait défiler ces actions.
+- Touche Tab : complète ou fait défiler ces actions. Après la commande, Tab complète aussi un chemin de fichier ou de dossier de la machine courante (`cd sau` + Tab → `cd sauvegardes/`, `cat ~/sau` + Tab → `cat ~/sauvegardes/`). Un dossier reçoit un `/` final, un fichier reçoit une espace. Plusieurs correspondances : Tab étend le préfixe commun, puis fait défiler les choix. La logique est dans `completeCyberPath` (`src/lib/cyber.ts`).
 - Flèches haut/bas : historique ; Échap : vide la saisie.
 
 ---

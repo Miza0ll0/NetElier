@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ListChecks, Terminal as TerminalIcon, X, Zap } from 'lucide-react';
 import type { CyberRoom } from '../data/cyber';
 import {
+  completeCyberPath,
   createCyberSession,
   executeCyberCommand,
   getCyberPrompt,
@@ -29,7 +30,7 @@ const BASE_ACTIONS: { command: string; desc: string }[] = [
   { command: 'clear', desc: 'Effacer l’écran' },
 ];
 
-function commonPrefix(values: string[]): string {
+function commonPrefix(values: string[], ignoreCase = true): string {
   if (values.length === 0) return '';
   let prefix = values[0];
   for (const value of values.slice(1)) {
@@ -37,7 +38,9 @@ function commonPrefix(values: string[]): string {
     while (
       index < prefix.length &&
       index < value.length &&
-      prefix[index].toLowerCase() === value[index].toLowerCase()
+      (ignoreCase
+        ? prefix[index].toLowerCase() === value[index].toLowerCase()
+        : prefix[index] === value[index])
     ) {
       index += 1;
     }
@@ -119,30 +122,65 @@ export default function CyberConsole({ room }: { room: CyberRoom }) {
   };
 
   const handleTab = () => {
-    const prefix = input.trimStart().replace(/\s+/g, ' ').toLowerCase();
-    if (!prefix) return;
-    const matches = actions
-      .map((action) => action.command)
-      .filter((command) => command.toLowerCase().startsWith(prefix));
-    if (matches.length === 0) return;
+    const leadLength = input.length - input.trimStart().length;
+    const lead = input.slice(0, leadLength);
+    const value = input.slice(leadLength);
+    if (!value) return;
+    const firstWhitespace = value.search(/\s/);
 
-    if (matches.length === 1) {
-      tabRef.current = -1;
-      setInput(`${matches[0]} `);
+    if (firstWhitespace === -1) {
+      // Complétion du nom de commande.
+      const prefix = value.replace(/\s+/g, ' ').toLowerCase();
+      const matches = actions
+        .map((action) => action.command)
+        .filter((command) => command.toLowerCase().startsWith(prefix));
+      if (matches.length === 0) return;
+
+      if (matches.length === 1) {
+        tabRef.current = -1;
+        setInput(`${lead}${matches[0]} `);
+        return;
+      }
+
+      const normalized = value.replace(/\s+/g, ' ');
+      const common = commonPrefix(matches);
+      if (common.length > normalized.length && common.toLowerCase().startsWith(normalized.toLowerCase())) {
+        tabRef.current = -1;
+        setInput(`${lead}${common}`);
+        return;
+      }
+
+      const next = (tabRef.current + 1) % matches.length;
+      tabRef.current = next;
+      setInput(`${lead}${matches[next]}`);
       return;
     }
 
-    const normalized = input.trimStart().replace(/\s+/g, ' ');
-    const common = commonPrefix(matches);
-    if (common.length > normalized.length && common.toLowerCase().startsWith(normalized.toLowerCase())) {
+    // Complétion d'un chemin de fichier ou de dossier après la commande.
+    let headEnd = value.length;
+    while (headEnd > 0 && !/\s/.test(value[headEnd - 1])) headEnd -= 1;
+    const head = `${lead}${value.slice(0, headEnd)}`;
+    const token = value.slice(headEnd);
+    const candidates = completeCyberPath(room, session, token);
+    if (candidates.length === 0) return;
+
+    if (candidates.length === 1) {
+      const single = candidates[0];
       tabRef.current = -1;
-      setInput(common);
+      setInput(`${head}${single}${single.endsWith('/') ? '' : ' '}`);
       return;
     }
 
-    const next = (tabRef.current + 1) % matches.length;
+    const common = commonPrefix(candidates, false);
+    if (common.length > token.length) {
+      tabRef.current = -1;
+      setInput(`${head}${common}`);
+      return;
+    }
+
+    const next = (tabRef.current + 1) % candidates.length;
     tabRef.current = next;
-    setInput(matches[next]);
+    setInput(`${head}${candidates[next]}`);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

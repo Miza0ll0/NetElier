@@ -24,6 +24,33 @@ export function shortenCwd(machine: CyberMachine, cwd: string): string {
   return cwd;
 }
 
+export function completeCyberPath(room: CyberRoom, session: CyberSession, token: string): string[] {
+  const machine = currentMachine(room, session);
+  const home = homeOf(machine);
+  let dirPart = '';
+  let namePart = token;
+  let dirPath = session.cwd;
+
+  if (token === '~') {
+    dirPart = '~/';
+    namePart = '';
+    dirPath = home;
+  } else {
+    const lastSlash = token.lastIndexOf('/');
+    if (lastSlash >= 0) {
+      dirPart = token.slice(0, lastSlash + 1);
+      namePart = token.slice(lastSlash + 1);
+      const lookup = dirPart === '/' ? '/' : dirPart.replace(/\/+$/, '');
+      dirPath = normalizePath(session.cwd, lookup, home);
+    }
+  }
+
+  if (!isDirectory(machine.files, dirPath)) return [];
+  return listDirectory(machine.files, dirPath)
+    .filter((entry) => entry.name.startsWith(namePart))
+    .map((entry) => `${dirPart}${entry.name}${entry.dir ? '/' : ''}`);
+}
+
 export function getCyberPrompt(room: CyberRoom, session: CyberSession): string {
   const machine = currentMachine(room, session);
   return `${machine.user}@${machine.hostname}:${shortenCwd(machine, session.cwd)}$`;
