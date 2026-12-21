@@ -10,6 +10,9 @@ import Repairs from './pages/Repairs';
 import RepairWorkspace from './pages/RepairWorkspace';
 import CyberHome from './pages/CyberHome';
 import CyberRoom from './pages/CyberRoom';
+import LinuxHome from './pages/LinuxHome';
+import Courses from './pages/Courses';
+import CourseLesson from './pages/CourseLesson';
 
 function NotFound() {
   return (
@@ -33,8 +36,12 @@ export default function App() {
         <Route path="/laboratoires/:labId" element={<LabWorkspace />} />
         <Route path="/depannage" element={<Repairs />} />
         <Route path="/depannage/:ticketId" element={<RepairWorkspace />} />
+        <Route path="/cours" element={<Courses />} />
+        <Route path="/cours/:lessonId" element={<CourseLesson />} />
         <Route path="/cybersecurite" element={<CyberHome />} />
         <Route path="/cybersecurite/:roomId" element={<CyberRoom />} />
+        <Route path="/linux" element={<LinuxHome />} />
+        <Route path="/linux/:roomId" element={<CyberRoom />} />
         <Route path="/parcours" element={<Paths />} />
         <Route path="/simulateur" element={<Sandbox />} />
         <Route path="/entrainement" element={<Navigate to="/entrainement/sous-reseaux" replace />} />

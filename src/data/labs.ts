@@ -672,7 +672,17 @@ const labReturnRoute: Lab = {
   nextLabId: 'mise-en-service',
 };
 
-export const labs: Lab[] = [labVlan, labTrunk, labStatic, labTroubleshoot, labReturnRoute, ...moreLabs];
+import { starterLabs } from './starterLabs';
+
+export const labs: Lab[] = [
+  ...starterLabs,
+  labVlan,
+  labTrunk,
+  labStatic,
+  labTroubleshoot,
+  labReturnRoute,
+  ...moreLabs,
+].map((lab, index) => ({ ...lab, number: index + 1 }));
 
 export function getLabById(id: string | undefined): Lab | undefined {
   return labs.find((lab) => lab.id === id);

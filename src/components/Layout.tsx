@@ -6,12 +6,14 @@ import {
   CircleCheckBig,
   Dumbbell,
   FlaskConical,
+  GraduationCap,
   Home,
   LockOpen,
   Menu,
   Route as RouteIcon,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Wrench,
   X,
 } from 'lucide-react';
@@ -19,6 +21,8 @@ import { Logo } from './Logo';
 import { labs } from '../data/labs';
 import { tickets } from '../data/tickets';
 import { cyberRooms } from '../data/cyber';
+import { linuxRooms } from '../data/linuxRooms';
+import { getLessonById } from '../data/courses';
 import { useProgress } from '../lib/progress';
 
 interface NavItem {
@@ -31,11 +35,13 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Accueil', icon: Home, end: true },
+  { to: '/cours', label: 'Cours & labs', icon: GraduationCap },
   { to: '/laboratoires', label: 'Laboratoires', icon: FlaskConical },
+  { to: '/linux', label: 'Linux', icon: Terminal },
+  { to: '/cybersecurite', label: 'Cybersécurité', icon: ShieldAlert },
   { to: '/depannage', label: 'Dépannage', icon: Wrench },
   { to: '/parcours', label: 'Parcours', icon: RouteIcon },
   { to: '/simulateur', label: 'Simulateur libre', icon: Boxes },
-  { to: '/cybersecurite', label: 'Cybersécurité', icon: ShieldAlert },
   { to: '/entrainement/sous-reseaux', label: 'Entraînement', icon: Dumbbell, match: '/entrainement' },
 ];
 
@@ -58,6 +64,18 @@ function getCrumbs(pathname: string): string[] {
     const id = decodeURIComponent(pathname.split('/')[2] ?? '');
     const room = cyberRooms.find((item) => item.id === id);
     return ['Cybersécurité', room?.title ?? 'Salle introuvable'];
+  }
+  if (pathname === '/linux') return ['Linux'];
+  if (pathname.startsWith('/linux/')) {
+    const id = decodeURIComponent(pathname.split('/')[2] ?? '');
+    const room = linuxRooms.find((item) => item.id === id);
+    return ['Linux', room?.title ?? 'Salle introuvable'];
+  }
+  if (pathname === '/cours') return ['Cours & labs'];
+  if (pathname.startsWith('/cours/')) {
+    const id = decodeURIComponent(pathname.split('/')[2] ?? '');
+    const found = getLessonById(id);
+    return ['Cours & labs', found?.lesson.title ?? 'Leçon introuvable'];
   }
   if (pathname === '/parcours') return ['Parcours'];
   if (pathname === '/simulateur') return ['Simulateur libre'];

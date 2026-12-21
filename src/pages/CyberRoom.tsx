@@ -12,7 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { CyberDifficulty, CyberTask } from '../data/cyber';
-import { getCyberRoomById } from '../data/cyber';
+import { getAnyRoomById, roomBasePath } from '../data/rooms';
 import { checkCyberAnswer } from '../lib/cyber';
 import { useProgress } from '../lib/progress';
 import CyberConsole from '../components/CyberConsole';
@@ -139,7 +139,7 @@ function CyberTaskCard({
 
 export default function CyberRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
-  const room = getCyberRoomById(roomId);
+  const room = getAnyRoomById(roomId);
   const { cyberTasks, isCyberTaskDone, markCyberRoomComplete } = useProgress();
 
   const tasksDone = room ? room.tasks.filter((task) => isCyberTaskDone(room.id, task.id)).length : 0;
@@ -151,7 +151,8 @@ export default function CyberRoomPage() {
 
   if (!room) return <Navigate to="/cybersecurite" replace />;
 
-  const nextRoom = getCyberRoomById(room.nextRoomId);
+  const basePath = roomBasePath(room.id);
+  const nextRoom = getAnyRoomById(room.nextRoomId);
   const completedIds = cyberTasks[room.id] ?? [];
   const percent = Math.round((tasksDone / room.tasks.length) * 100);
 
@@ -164,7 +165,7 @@ export default function CyberRoomPage() {
               <span className="eyebrow">
                 Salle {String(room.number).padStart(2, '0')} · {room.points} pts
               </span>
-              <Link to="/cybersecurite" className="reset-button">
+              <Link to={basePath} className="reset-button">
                 <ArrowLeft size={13} />
                 Toutes les salles
               </Link>
@@ -182,12 +183,12 @@ export default function CyberRoomPage() {
                   </p>
                 </div>
                 {nextRoom ? (
-                  <Link to={`/cybersecurite/${nextRoom.id}`} className="btn btn-primary btn-small success-action">
+                  <Link to={`${basePath}/${nextRoom.id}`} className="btn btn-primary btn-small success-action">
                     Salle suivante
                     <ArrowRight size={14} />
                   </Link>
                 ) : (
-                  <Link to="/cybersecurite" className="btn btn-primary btn-small success-action">
+                  <Link to={basePath} className="btn btn-primary btn-small success-action">
                     Toutes les salles
                     <ArrowRight size={14} />
                   </Link>

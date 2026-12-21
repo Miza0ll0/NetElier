@@ -20,6 +20,11 @@ export interface CyberMachine {
   user: string;
   cwd: string;
   files: Record<string, string>;
+  net?: { name: string; ip: string; cidr: number }[];
+  ports?: { proto?: string; local: string; process: string; state?: string }[];
+  processes?: string[];
+  modes?: Record<string, string>;
+  restricted?: string[];
 }
 
 export interface CyberSshRule {

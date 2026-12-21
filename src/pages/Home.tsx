@@ -4,6 +4,7 @@ import {
   Check,
   CircleCheckBig,
   CircleHelp,
+  GraduationCap,
   Layers,
   Network,
   Play,
@@ -12,8 +13,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { labs } from '../data/labs';
-import { tickets } from '../data/tickets';
 import { cyberRooms } from '../data/cyber';
+import { linuxRooms } from '../data/linuxRooms';
+import { totalLessons } from '../data/courses';
 import { useProgress } from '../lib/progress';
 import LabCard from '../components/LabCard';
 import { Logo } from '../components/Logo';
@@ -40,9 +42,9 @@ export default function Home() {
   const labsDone = labs.filter((lab) => isLabDone(lab.id)).length;
   const labsPercent = Math.round((labsDone / labs.length) * 100);
   const stats = [
-    { value: String(labs.length), label: 'labs guidés' },
-    { value: String(tickets.length), label: 'tickets de dépannage' },
-    { value: String(cyberRooms.length), label: 'salles cybersécurité' },
+    { value: String(totalLessons()), label: 'leçons avec lab obligatoire' },
+    { value: String(labs.length), label: 'labs réseau guidés' },
+    { value: String(cyberRooms.length + linuxRooms.length), label: 'salles Linux & cyber' },
     { value: '0 €', label: 'aujourd’hui et pour toujours' },
   ];
 
@@ -59,14 +61,19 @@ export default function Home() {
               Le réseau, ça s'apprend <span className="hl">en le manipulant.</span>
             </h1>
             <p className="hero-lead">
-              Un terminal réaliste, une topologie qui réagit et des missions concrètes. Configurez
-              des VLAN, des trunks et des routes statiques depuis votre navigateur — sans
-              installation, sans compte, sans payer.
+              Quatre écoles pour partir de zéro et devenir administrateur système, réseau et
+              cybersécurité : cours courts, labs Cisco, terminal Linux réaliste, salles cyber et
+              tickets d’entreprise. Tout se passe dans votre navigateur — sans installation, sans
+              compte, sans payer.
             </p>
             <div className="hero-actions">
               <Link to={`/laboratoires/${firstLab.id}`} className="btn btn-primary btn-lg">
                 Ouvrir le premier lab
                 <ArrowRight size={17} />
+              </Link>
+              <Link to="/cours" className="btn btn-ghost btn-lg">
+                <GraduationCap size={15} />
+                Voir les cours (4 écoles)
               </Link>
               <Link to="/simulateur" className="btn btn-ghost btn-lg">
                 <Play size={15} />
@@ -84,7 +91,7 @@ export default function Home() {
               </li>
               <li>
                 <Check size={14} />
-                {labs.length} labs + dépannage + cybersécurité
+                Cours + {labs.length} labs + Linux + cybersécurité
               </li>
             </ul>
           </div>

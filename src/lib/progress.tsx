@@ -21,6 +21,7 @@ interface ProgressState {
   subnetBestStreak: number;
   cyberTasks: Record<string, string[]>;
   cyberRooms: Record<string, string>;
+  lessons: Record<string, string>;
 }
 
 interface ProgressContextValue extends ProgressState {
@@ -34,6 +35,8 @@ interface ProgressContextValue extends ProgressState {
   isCyberRoomDone: (roomId: string) => boolean;
   recordQuiz: (score: number, total: number) => void;
   recordSubnetAnswer: (correct: boolean, streakAfterAnswer: number) => void;
+  isLessonDone: (lessonId: string) => boolean;
+  markLessonDone: (lessonId: string) => void;
 }
 
 const defaultState: ProgressState = {
@@ -47,6 +50,7 @@ const defaultState: ProgressState = {
   subnetBestStreak: 0,
   cyberTasks: {},
   cyberRooms: {},
+  lessons: {},
 };
 
 function isRecord(value: unknown): value is Record<string, string> {
@@ -72,6 +76,7 @@ function loadState(): ProgressState {
           ? (parsed.cyberTasks as Record<string, string[]>)
           : {},
       cyberRooms: isRecord(parsed.cyberRooms) ? parsed.cyberRooms : {},
+      lessons: isRecord(parsed.lessons) ? parsed.lessons : {},
     };
   } catch {
     return defaultState;
@@ -132,6 +137,16 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const markLessonDone = useCallback((lessonId: string) => {
+    setProgress((prev) => {
+      if (prev.lessons[lessonId]) return prev;
+      return {
+        ...prev,
+        lessons: { ...prev.lessons, [lessonId]: new Date().toISOString() },
+      };
+    });
+  }, []);
+
   const recordQuiz = useCallback((score: number, total: number) => {
     setProgress((prev) => ({
       ...prev,
@@ -164,6 +179,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       isCyberRoomDone: (roomId: string) => Boolean(progress.cyberRooms[roomId]),
       recordQuiz,
       recordSubnetAnswer,
+      isLessonDone: (lessonId: string) => Boolean(progress.lessons[lessonId]),
+      markLessonDone,
     }),
     [
       progress,
@@ -173,6 +190,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       markCyberRoomComplete,
       recordQuiz,
       recordSubnetAnswer,
+      markLessonDone,
     ],
   );
 

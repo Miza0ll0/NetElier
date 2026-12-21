@@ -5,13 +5,17 @@ import {
   Check,
   CircleHelp,
   Clock,
+  GraduationCap,
   Layers,
   ShieldAlert,
   Target,
+  Terminal,
   Trophy,
   Wrench,
 } from 'lucide-react';
 import { labs } from '../data/labs';
+import { totalLessons } from '../data/courses';
+import { linuxRooms } from '../data/linuxRooms';
 import { tickets } from '../data/tickets';
 import { cyberRooms, totalCyberPoints } from '../data/cyber';
 import type { Lab } from '../types';
@@ -51,6 +55,10 @@ function PathLabStep({ lab, index }: PathLabStepProps) {
   );
 }
 
+function courseTracksDone(isLessonDone: (id: string) => boolean): number {
+  return ['reseau-decouvrir', 'reseau-cables', 'reseau-ip', 'reseau-subnet', 'reseau-vlan', 'reseau-trunk', 'reseau-routage', 'reseau-securite-ports', 'reseau-acl', 'reseau-depannage', 'linux-terminal', 'linux-recherche', 'linux-permissions', 'linux-services', 'linux-journaux', 'linux-admin', 'cyber-cadre', 'cyber-recon', 'cyber-web', 'cyber-secrets', 'cyber-soc', 'cyber-defense', 'cyber-parcours', 'fix-methode', 'fix-couche2', 'fix-securite', 'fix-routage', 'fix-entreprise'].filter(isLessonDone).length;
+}
+
 function labIds(ids: string[]): Lab[] {
   return ids
     .map((id) => labs.find((lab) => lab.id === id))
@@ -68,6 +76,7 @@ export default function Paths() {
     subnetCorrect,
     subnetAnswered,
     subnetBestStreak,
+    isLessonDone,
   } = useProgress();
 
   const completed = labs.filter((lab) => isLabDone(lab.id)).length;
@@ -80,6 +89,8 @@ export default function Paths() {
   const cyberEarned = cyberRooms
     .filter((room) => isCyberRoomDone(room.id))
     .reduce((sum, room) => sum + room.points, 0);
+  const lessonsDone = courseTracksDone(isLessonDone);
+  const linuxDone = linuxRooms.filter((room) => isCyberRoomDone(room.id)).length;
 
   return (
     <div className="page paths-page">
@@ -143,6 +154,58 @@ export default function Paths() {
       </div>
 
       <div className="path-modules">
+        <section className="path-module">
+          <div className="path-module-rail">
+            <span className="path-module-number">00</span>
+            <span className="path-module-line" />
+          </div>
+          <div className="path-module-content">
+            <div className="path-module-head">
+              <span className="eyebrow">Partir de zéro</span>
+              <h2>Les cours et les salles Linux</h2>
+              <p>
+                Quatre écoles (Réseau &amp; CCNA, Linux, Cybersécurité, Dépannage) avec des leçons
+                de 5 minutes qui se terminent toujours par un lab. Et un terminal Linux réaliste
+                pour s’entraîner à administrer un serveur.
+              </p>
+            </div>
+            <div className="path-tools">
+              <Link to="/cours" className="path-step path-tool-step">
+                <span className={`path-step-bullet ${lessonsDone > 0 ? 'is-done' : ''}`}>
+                  {lessonsDone > 0 ? <Check size={15} strokeWidth={3} /> : <GraduationCap size={16} />}
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">
+                    {lessonsDone}/{totalLessons()} leçons · 4 écoles
+                  </span>
+                  <h4>Cours &amp; labs</h4>
+                  <p>
+                    Réseau &amp; CCNA, Linux &amp; administration, cybersécurité, dépannage
+                    d’entreprise : le vocabulaire en 5 minutes, puis le lab juste après.
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+              <Link to="/linux" className="path-step path-tool-step">
+                <span className={`path-step-bullet ${linuxDone > 0 ? 'is-done' : ''}`}>
+                  {linuxDone > 0 ? <Check size={15} strokeWidth={3} /> : <Terminal size={16} />}
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">
+                    {linuxDone}/{linuxRooms.length} salles · terminal Linux simulé
+                  </span>
+                  <h4>Linux &amp; Administration</h4>
+                  <p>
+                    pwd, ls, cat, grep, pipes, permissions, ip a, ss -tulpn, ps aux : les commandes
+                    d’un administrateur système, sur des serveurs simulés.
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section className="path-module">
           <div className="path-module-rail">
             <span className="path-module-number">01</span>

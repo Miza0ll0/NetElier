@@ -114,14 +114,188 @@ function tokenize(input: string): string[] {
   return input.trim().split(/\s+/).filter(Boolean);
 }
 
+function splitPipeline(input: string): string[] {
+  const stages: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (const char of input) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === '|') {
+      stages.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  stages.push(current.trim());
+  return stages.filter(Boolean);
+}
+
+function stripQuotes(value: string): string {
+  return value.replace(/^["']|["']$/g, '');
+}
+
+function applyFilter(stage: string, input: string[]): { lines: string[]; error?: string } {
+  const tokens = tokenize(stage);
+  const name = (tokens[0] ?? '').toLowerCase();
+  const args = tokens.slice(1);
+
+  if (name === 'grep') {
+    const flags = args.filter((token) => token.startsWith('-')).join('');
+    const rest = args.filter((token) => !token.startsWith('-'));
+    const pattern = stripQuotes(rest[0] ?? '');
+    if (!pattern) return { lines: [], error: 'usage : grep [options] <motif>' };
+    const needle = flags.includes('i') ? pattern.toLowerCase() : pattern;
+    const matches: string[] = [];
+    input.forEach((line, index) => {
+      const hay = flags.includes('i') ? line.toLowerCase() : line;
+      const found = hay.includes(needle);
+      if (flags.includes('v') ? !found : found) {
+        matches.push(flags.includes('n') ? `${index + 1}:${line}` : line);
+      }
+    });
+    if (flags.includes('c')) return { lines: [String(matches.length)] };
+    return { lines: matches };
+  }
+
+  if (name === 'wc') {
+    const flags = args.filter((token) => token.startsWith('-')).join('');
+    const lines = input.length;
+    const words = input.join(' ').split(/\s+/).filter(Boolean).length;
+    const chars = input.join('\n').length;
+    const pad = (value: number) => String(value).padStart(7);
+    if (flags.includes('l')) return { lines: [pad(lines)] };
+    if (flags.includes('w')) return { lines: [pad(words)] };
+    if (flags.includes('c')) return { lines: [pad(chars)] };
+    return { lines: [`${pad(lines)}${pad(words)}${pad(chars)}`] };
+  }
+
+  if (name === 'sort') {
+    const flags = args.filter((token) => token.startsWith('-')).join('');
+    let lines = flags.includes('u') ? Array.from(new Set(input)) : [...input];
+    if (flags.includes('n')) {
+      const num = (line: string) => Number.parseFloat(line.trim().split(/\s+/)[0] ?? '') || 0;
+      lines.sort((a, b) => num(a) - num(b));
+    } else {
+      lines.sort((a, b) => a.localeCompare(b));
+    }
+    if (flags.includes('r')) lines.reverse();
+    return { lines };
+  }
+
+  if (name === 'uniq') {
+    const flags = args.filter((token) => token.startsWith('-')).join('');
+    const result: string[] = [];
+    let previous: string | null = null;
+    let count = 0;
+    const flush = () => {
+      if (previous === null) return;
+      result.push(flags.includes('c') ? `${String(count).padStart(7)} ${previous}` : previous);
+    };
+    for (const line of input) {
+      if (line === previous) {
+        count += 1;
+      } else {
+        flush();
+        previous = line;
+        count = 1;
+      }
+    }
+    flush();
+    return { lines: result };
+  }
+
+  if (name === 'cut') {
+    let delim = '\t';
+    let spec = '';
+    for (let index = 0; index < args.length; index += 1) {
+      const token = args[index];
+      if (token === '-d') delim = stripQuotes(args[index + 1] ?? '\t');
+      else if (token.startsWith('-d') && token.length > 2) delim = stripQuotes(token.slice(2));
+      else if (token === '-f') spec = stripQuotes(args[index + 1] ?? '');
+      else if (token.startsWith('-f') && token.length > 2) spec = stripQuotes(token.slice(2));
+    }
+    if (!spec) return { lines: [], error: 'cut: option -f manquante (ex. cut -d " " -f 1 fichier)' };
+    const fields: number[] = [];
+    for (const part of spec.split(',')) {
+      if (part.includes('-')) {
+        const [start, end] = part.split('-').map((value) => Number.parseInt(value, 10));
+        if (Number.isFinite(start) && Number.isFinite(end)) {
+          for (let value = start; value <= end; value += 1) fields.push(value);
+        }
+      } else {
+        const value = Number.parseInt(part, 10);
+        if (Number.isFinite(value)) fields.push(value);
+      }
+    }
+    if (fields.length === 0) return { lines: [], error: 'cut: liste de champs invalide' };
+    return {
+      lines: input.map((line) => {
+        const parts = line.split(delim);
+        return fields.map((field) => parts[field - 1] ?? '').join(delim);
+      }),
+    };
+  }
+
+  if (name === 'head' || name === 'tail') {
+    let count = 10;
+    if (args[0] === '-n' && args[1]) count = Number.parseInt(args[1], 10) || 10;
+    else if (/^-\d+$/.test(args[0] ?? '')) count = Number.parseInt(args[0].slice(1), 10) || 10;
+    return { lines: name === 'head' ? input.slice(0, count) : input.slice(-count) };
+  }
+
+  return { lines: [], error: `bash: ${name}: command not found` };
+}
+
+function executeCyberPipeline(room: CyberRoom, session: CyberSession, raw: string, stages: string[]): CyberSession {
+  const prompt = getCyberPrompt(room, session);
+  const first = executeCyberCommand(room, session, stages[0]);
+  const added = first.lines.slice(session.lines.length);
+  let current = added.filter((line) => line.tone !== 'input').map((line) => line.text);
+  const outputLines: TerminalLine[] = [];
+  let error: string | undefined;
+  for (let index = 1; index < stages.length; index += 1) {
+    const result = applyFilter(stages[index], current);
+    if (result.error) {
+      error = result.error;
+      break;
+    }
+    current = result.lines;
+  }
+  if (error) outputLines.push({ text: error, tone: 'error' });
+  else current.forEach((text) => outputLines.push({ text }));
+  return {
+    ...first,
+    lines: [
+      ...first.lines.slice(0, first.lines.length - added.length),
+      { text: `${prompt} ${raw}`, tone: 'input' as Tone },
+      ...outputLines,
+    ].slice(-600),
+    history: [...session.history, raw].slice(-100),
+  };
+}
+
 function helpLines(): TerminalLine[] {
   const rows: [string, string][] = [
     ['ls [dossier]', 'lister un dossier (ls -la pour le détail)'],
     ['cd <dossier>', 'changer de dossier (cd .. pour remonter)'],
     ['pwd', 'afficher le dossier courant'],
     ['cat <fichier>', 'afficher un fichier (head, tail, less fonctionnent aussi)'],
-    ['grep <motif> <fichier>', 'chercher des lignes (option -i, -n)'],
+    ['grep <motif> <fichier>', 'chercher des lignes (options -i, -v, -n, -c)'],
+    ['commande | grep <motif>', 'pipe : filtrer la sortie (| wc -l, | sort, | uniq -c, | cut -d " " -f 1)'],
+    ['wc -l <fichier>', 'compter les lignes'],
+    ['sort / uniq -c / cut', 'trier, compter les doublons, extraire des colonnes'],
     ['find <dossier>', 'lister tous les fichiers sous un dossier'],
+    ['ip a', 'afficher les interfaces et leurs adresses IP'],
+    ['ss -tulpn', 'lister les ports en écoute et leur processus'],
+    ['ps aux', 'lister les processus en cours'],
     ['nmap [options] <cible>', 'scanner une cible du laboratoire'],
     ['curl [options] <url>', 'afficher une page ou une réponse HTTP'],
     ['ssh -i <clé> <utilisateur>@<hôte>', 'se connecter avec une clé privée'],
@@ -277,6 +451,11 @@ export function executeCyberCommand(room: CyberRoom, session: CyberSession, rawI
   const args = tokenize(raw);
   const name = args[0].toLowerCase();
 
+  const pipeline = splitPipeline(raw);
+  if (pipeline.length > 1) {
+    return executeCyberPipeline(room, session, raw, pipeline);
+  }
+
   if (name === 'clear' || name === 'cls') {
     return { ...session, lines: [], history: [...session.history, raw].slice(-100) };
   }
@@ -316,12 +495,12 @@ export function executeCyberCommand(room: CyberRoom, session: CyberSession, rawI
       if (flags.includes('l')) {
         write(`total ${entries.length * 4}`);
         for (const entry of entries) {
+          const full = target === '/' ? `/${entry.name}` : `${target}/${entry.name}`;
           if (entry.dir) {
-            write(`drwxr-xr-x 2 ${machine.user} ${machine.user} 4096 12 mars 09:00 ${entry.name}`);
+            write(`${machine.modes?.[full] ?? 'drwxr-xr-x'} 2 ${machine.user} ${machine.user} 4096 12 mars 09:00 ${entry.name}`);
           } else {
-            const full = target === '/' ? `/${entry.name}` : `${target}/${entry.name}`;
             const size = (machine.files[full] ?? '').length;
-            write(`-rw-r--r-- 1 ${machine.user} ${machine.user} ${String(size).padStart(5)} 12 mars 09:00 ${entry.name}`);
+            write(`${machine.modes?.[full] ?? '-rw-r--r--'} 1 ${machine.user} ${machine.user} ${String(size).padStart(5)} 12 mars 09:00 ${entry.name}`);
           }
         }
       } else if (entries.length === 0) {
@@ -347,6 +526,10 @@ export function executeCyberCommand(room: CyberRoom, session: CyberSession, rawI
     } else {
       paths.forEach((pathArg, pathIndex) => {
         const target = normalizePath(session.cwd, pathArg, home);
+        if (machine.restricted?.includes(target)) {
+          writeError(`${name}: ${pathArg}: Permission denied`);
+          return;
+        }
         const content = machine.files[target];
         if (content === undefined) {
           if (isDirectory(machine.files, target)) writeError(`${name}: ${pathArg}: Est un dossier`);
@@ -402,6 +585,81 @@ export function executeCyberCommand(room: CyberRoom, session: CyberSession, rawI
       write(target);
       for (const file of filesUnder(machine.files, target)) write(file);
     }
+  } else if (name === 'wc') {
+    const flags = args.slice(1).filter((token) => token.startsWith('-')).join('');
+    const fileArg = args.slice(1).find((token) => !token.startsWith('-'));
+    if (!fileArg) {
+      writeError('wc: fichier manquant. Exemple : wc -l logs/acces.log');
+    } else {
+      const target = normalizePath(session.cwd, fileArg, home);
+      if (machine.restricted?.includes(target)) {
+        writeError(`wc: ${fileArg}: Permission denied`);
+      } else if (machine.files[target] === undefined) {
+        writeError(`wc: ${fileArg}: Aucun fichier ou dossier de ce type`);
+      } else {
+        const lines = machine.files[target].replace(/\n$/, '').split('\n');
+        const result = applyFilter(`wc ${flags}`, lines);
+        if (flags) result.lines.forEach((line) => write(`${line} ${fileArg}`));
+        else {
+          const words = machine.files[target].split(/\s+/).filter(Boolean).length;
+          const chars = machine.files[target].length;
+          write(`${String(lines.length).padStart(7)}${String(words).padStart(8)}${String(chars).padStart(8)} ${fileArg}`);
+        }
+      }
+    }
+  } else if (name === 'sort' || name === 'uniq' || name === 'cut') {
+    const lastArg = args[args.length - 1];
+    const isFile = args.length > 1 && lastArg && !lastArg.startsWith('-');
+    const target = isFile ? normalizePath(session.cwd, lastArg, home) : '';
+    const content = target ? machine.files[target] : undefined;
+    if (!isFile || content === undefined || machine.restricted?.includes(target)) {
+      writeError(`${name}: fichier manquant ou illisible. Exemple : ${name} <options> <fichier>`);
+    } else {
+      const fileLines = content.replace(/\n$/, '').split('\n');
+      const options = args.slice(1, -1).join(' ');
+      const result = applyFilter(`${name} ${options}`, fileLines);
+      if (result.error) writeError(result.error);
+      else result.lines.forEach((line) => write(line));
+    }
+  } else if (name === 'ip') {
+    const sub = (args[1] ?? '').toLowerCase();
+    const net = machine.net ?? [{ name: 'eth0', ip: '10.10.0.10', cidr: 24 }];
+    if (sub === 'a' || sub === 'addr' || sub === 'address' || sub === 'addresses') {
+      write('1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000');
+      write('    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00');
+      write('    inet 127.0.0.1/8 scope host lo');
+      write('       valid_lft forever preferred_lft forever');
+      net.forEach((item, index) => {
+        write(`${index + 2}: ${item.name}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000`);
+        write(`    link/ether 02:42:0a:0a:00:${String(index + 10).padStart(2, '0')} brd ff:ff:ff:ff:ff:ff`);
+        write(`    inet ${item.ip}/${item.cidr} scope global ${item.name}`);
+        write('       valid_lft forever preferred_lft forever');
+      });
+    } else if (sub === 'r' || sub === 'ro' || sub === 'route') {
+      const first = net[0];
+      const gateway = first.ip.split('.').map((part, index) => (index === 3 ? '1' : part)).join('.');
+      const network = first.ip.split('.').map((part, index) => (index === 3 ? '0' : part)).join('.');
+      write(`default via ${gateway} dev ${first.name}`);
+      write(`${network}/${first.cidr} dev ${first.name} proto kernel scope link src ${first.ip}`);
+    } else {
+      writeError(`ip: commande « ip ${args[1] ?? ''} » non prise en charge. Essayez : ip a ou ip route`);
+    }
+  } else if (name === 'ss') {
+    const ports = machine.ports ?? [];
+    write('Netid State  Recv-Q Send-Q Local Address:Port   Peer Address:Port   Process');
+    for (const item of ports) {
+      const proto = item.proto ?? 'tcp';
+      const state = item.state ?? (proto === 'udp' ? 'UNCONN' : 'LISTEN');
+      write(`${proto.padEnd(5)} ${state.padEnd(6)} 0      128    ${item.local.padEnd(21)} ${'0.0.0.0:*'.padEnd(17)} users:(("${item.process}",pid=512,fd=3))`);
+    }
+    if (ports.length === 0) write('(aucun port en écoute)', 'muted');
+  } else if (name === 'ps') {
+    write('USER        PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND');
+    const procs = machine.processes ?? [
+      'root          1  0.0  0.1 168512 11240 ?        Ss   Mar10   0:09 /sbin/init',
+      'analyste   1044  0.0  0.1   8420  4276 pts/0    Ss   08:12   0:00 -bash',
+    ];
+    procs.forEach((line) => write(line));
   } else if (name === 'nmap') {
     const targets = args.slice(1).filter((token) => !token.startsWith('-'));
     const target = targets.find((token) => /\d+\.\d+\.\d+\.\d+/.test(token));
