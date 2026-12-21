@@ -1,4 +1,8 @@
-# Netelier — l'atelier réseau gratuit, dans le navigateur
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Netelier — l'atelier réseau" width="480" />
+</p>
+
+<h1 align="center">Netelier — l'atelier réseau gratuit, dans le navigateur</h1>
 
 Netelier est une école en ligne **gratuite** pour apprendre le réseau, Linux, la cybersécurité et le dépannage d'entreprise. Tout se passe dans un onglet : un vrai terminal Cisco simulé, une topologie qui réagit aux pings, des cours courts suivis d'un lab, des salles Linux et cybersécurité, des tickets d'incident et des entraînements illimités.
 
