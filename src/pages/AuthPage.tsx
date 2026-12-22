@@ -29,6 +29,9 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Le domaine du site n'est pas autorisé dans Firebase. Ajoutez-le dans Authentication → Settings → Authorized domains.",
   too_many_requests: 'Trop de tentatives en peu de temps. Réessayez dans quelques minutes.',
   auth_error: "La connexion a échoué. Réessayez dans un instant.",
+  account_exists_with_different_credential:
+    'Un compte existe déjà avec cet e-mail. Connectez-vous avec votre mot de passe.',
+  popup_blocked: "La fenêtre Google a été bloquée par votre navigateur.",
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -36,7 +39,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 type Mode = 'login' | 'register' | 'forgot';
 
 export default function AuthPage() {
-  const { login, register, requestPasswordReset } = useAuth();
+  const { login, loginWithGoogle, register, requestPasswordReset, status } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -44,6 +47,7 @@ export default function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const loading = busy || status === 'loading';
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -89,6 +93,15 @@ export default function AuthPage() {
       mode === 'register'
         ? await register(name.trim(), trimmedEmail, password)
         : await login(trimmedEmail, password);
+    setBusy(false);
+    if (code) setError(code);
+  };
+
+  const handleGoogle = async () => {
+    if (loading) return;
+    setError(null);
+    setBusy(true);
+    const code = await loginWithGoogle();
     setBusy(false);
     if (code) setError(code);
   };
@@ -144,6 +157,50 @@ export default function AuthPage() {
               Créer un compte
             </button>
           </div>
+        )}
+
+        {mode !== 'forgot' && (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost btn-full"
+              disabled={loading}
+              onClick={() => void handleGoogle()}
+            >
+              <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+                <path
+                  fill="#EA4335"
+                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                />
+              </svg>
+              Continuer avec Google
+            </button>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                color: '#7f8ea3',
+                fontSize: 12,
+              }}
+            >
+              <span style={{ flex: 1, height: 1, background: 'rgba(148,163,184,0.25)' }} />
+              <span>ou</span>
+              <span style={{ flex: 1, height: 1, background: 'rgba(148,163,184,0.25)' }} />
+            </div>
+          </>
         )}
 
         {mode === 'forgot' && resetSent ? (

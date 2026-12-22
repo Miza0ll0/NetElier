@@ -9,11 +9,13 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  GoogleAuthProvider,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   type ActionCodeSettings,
@@ -42,6 +44,7 @@ interface AuthContextValue {
   pendingVerification: PendingVerification | null;
   verificationError: string | null;
   login: (email: string, password: string) => Promise<string | null>;
+  loginWithGoogle: () => Promise<string | null>;
   register: (name: string, email: string, password: string) => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
   resendVerification: () => Promise<string | null>;
@@ -265,6 +268,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginWithGoogle = useCallback(async (): Promise<string | null> => {
+    const auth = getFirebaseAuth();
+    if (!auth) return 'firebase_not_configured';
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      const result = await signInWithPopup(auth, provider);
+      try {
+        await result.user.reload();
+      } catch {
+        // On continue même si le rechargement échoue.
+      }
+      await result.user.getIdToken(true);
+      await syncWithServer(result.user);
+      return null;
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user') return null;
+      if (code === 'auth/account-exists-with-different-credential') {
+        return 'account_exists_with_different_credential';
+      }
+      if (code === 'auth/popup-blocked') return 'popup_blocked';
+      return mapFirebaseError(error);
+    }
+  }, [syncWithServer]);
+
   const register = useCallback(
     async (name: string, email: string, password: string): Promise<string | null> => {
       const auth = getFirebaseAuth();
@@ -358,6 +390,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pendingVerification,
       verificationError,
       login,
+      loginWithGoogle,
       register,
       requestPasswordReset,
       resendVerification,
@@ -372,6 +405,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pendingVerification,
       verificationError,
       login,
+      loginWithGoogle,
       register,
       requestPasswordReset,
       resendVerification,
