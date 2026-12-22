@@ -57,9 +57,9 @@ function AuthErrorScreen({
 }) {
   const message =
     code === 'firebase_not_configured'
-      ? "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID et VITE_FIREBASE_APP_ID dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
+      ? "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID et VITE_FIREBASE_APP_ID dans Vercel (Project Settings → Environment Variables), puis relancez le déploiement."
       : code === 'database_not_configured'
-        ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
+        ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel (Project Settings → Environment Variables), puis relancez le déploiement."
         : code === 'unauthenticated'
           ? "Votre session n'a pas pu être vérifiée. Déconnectez-vous puis reconnectez-vous."
           : code === 'auth_unavailable'
@@ -82,8 +82,8 @@ function AuthErrorScreen({
         <p className="auth-lede">{message}</p>
         <p className="auth-note">
           Les comptes passent par Firebase Authentication et la progression par les fonctions
-          Netlify et la base Neon. Si vous ouvrez un aperçu sans ces services, utilisez le site
-          déployé sur Netlify.
+          Vercel et la base Neon. Si vous ouvrez un aperçu sans ces services, utilisez le site
+          déployé sur Vercel.
         </p>
         <div className="auth-form">
           <button type="button" className="btn btn-primary btn-full" onClick={onRetry}>

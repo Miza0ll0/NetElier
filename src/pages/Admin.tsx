@@ -23,11 +23,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   forbidden: "Accès refusé. Cette page est réservée à l'administrateur.",
   unauthenticated: 'Votre session a expiré. Déconnectez-vous puis reconnectez-vous.',
   database_not_configured:
-    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
+    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel, puis redéployez le site.",
   sync_unavailable: 'Impossible de charger les comptes pour le moment. Réessayez dans un instant.',
   server_error: 'La base de données a renvoyé une erreur. Réessayez dans un instant.',
   firebase_not_configured:
-    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Netlify, puis redéployez.",
+    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Vercel, puis redéployez.",
   auth_unavailable: "Le service d'authentification ne répond pas pour le moment. Réessayez dans un instant.",
 };
 

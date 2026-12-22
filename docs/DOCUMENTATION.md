@@ -32,14 +32,15 @@ Netelier est une application monopage (SPA) React. Tout le contenu pédagogique 
                 │ Firebase Authentication (inscription, connexion,
                 │ vérification d'e-mail, mot de passe oublié)
                 │ fetch /api/*  (Authorization: Bearer <jeton>)
-┌───────────────▼──────────────── Netlify ───────────────────┐
-│  Redirections netlify.toml : /api/* → /.netlify/functions/*│
-│  ├── auth.mjs        : GET       /api/auth                  │
-│  ├── admin-users.mjs : GET       /api/admin-users           │
-│  └── progress.mjs    : GET/PUT   /api/progress              │
-│        └── lib/db.mjs      (Neon, schéma auto)              │
-│        └── lib/firebase.mjs (vérification du jeton Firebase)│
-│        └── lib/auth.mjs    (compte Neon lié au compte Firebase)│
+┌───────────────▼──────────────── Vercel ────────────────────┐
+│  Fonctions serverless : api/*.js  (routes /api/*)           │
+│  ├── auth.js         : GET       /api/auth                  │
+│  ├── admin-users.js  : GET       /api/admin-users           │
+│  └── progress.js     : GET/PUT   /api/progress              │
+│        └── _lib/db.js      (Neon, schéma auto)              │
+│        └── _lib/firebase.js (vérification du jeton Firebase)│
+│        └── _lib/auth.js    (compte Neon lié au compte Firebase)│
+│        └── _lib/http.js    (helpers req/res JSON)           │
 └───────────────┬────────────────────────────────────────────┘
                 │ @neondatabase/serverless (HTTPS)
 ┌───────────────▼──────────────── Neon Postgres ─────────────┐
@@ -50,7 +51,7 @@ Netelier est une application monopage (SPA) React. Tout le contenu pédagogique 
 Points clés :
 
 - **Frontend** : React 19, TypeScript, Vite 8, React Router 7. Le point d'entrée est `src/main.tsx` (fournit `AuthProvider` et `ProgressProvider` autour du routeur) puis `src/App.tsx` (porte d'entrée de connexion et routes).
-- **Fonctions Netlify** : fichiers `.mjs` exportant `default async function handler(request)` qui renvoient un objet `Response` standard (API Web). Aucun framework serveur n'est utilisé.
+- **Fonctions Vercel** : fichiers `.js` dans `api/` exportant `default async function handler(req, res)` (API Node : `req.method`, `req.headers`, `req.body` ; réponses via `res.statusCode` et `res.end`). Le code partagé est dans `api/_lib/` (dossier ignoré par le routage Vercel). Aucun framework serveur n'est utilisé.
 - **Base** : Postgres hébergé chez Neon, appelé avec `@neondatabase/serverless` (requêtes SQL par balises template). Le schéma est créé automatiquement à chaque démarrage à froid d'une fonction (`CREATE TABLE IF NOT EXISTS`).
 - **Aucune dépendance de style** : le CSS est écrit à la main dans `src/styles/` (`base.css`, `home.css`, `pages.css`, `workspace.css`, `terminal.css`, `training.css`, `extra.css`, `styles.css`).
 
@@ -341,32 +342,34 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 - **Mots de passe** : gérés par Firebase Authentication (Google). Le site ne les voit jamais et n'en stocke aucun. La validation côté client exige 8 caractères minimum (limite Firebase).
 - **Jeton d'identité** : après connexion, le navigateur obtient un jeton Firebase (`getIdToken()`) et l'envoie dans l'en-tête `Authorization: Bearer <jeton>` à chaque appel `/api/*`. Aucun cookie de session maison n'est utilisé.
-- **Vérification côté serveur** (`netlify/lib/firebase.mjs`) : signature RS256 contrôlée avec les clés publiques de Google (`securetoken@system.gserviceaccount.com`, mises en cache 1 heure), puis `aud` = identifiant du projet, `iss` = `https://securetoken.google.com/<projet>`, `exp` non dépassé, `iat` raisonnable, `sub` non vide. Aucun secret n'est nécessaire.
+- **Vérification côté serveur** (`api/_lib/firebase.js`) : signature RS256 contrôlée avec les clés publiques de Google (`securetoken@system.gserviceaccount.com`, mises en cache 1 heure), puis `aud` = identifiant du projet, `iss` = `https://securetoken.google.com/<projet>`, `exp` non dépassé, `iat` raisonnable, `sub` non vide. Aucun secret n'est nécessaire.
 - **E-mail vérifié obligatoire** : le serveur refuse (`403 email_not_verified`) tout jeton dont `email_verified` est faux, en plus du blocage côté interface.
 - **Validation** : nom 2–60 caractères, e-mail par expression régulière et 254 caractères max, corps JSON limité à 64 Ko pour l'authentification et 256 Ko pour la progression.
 - **SQL** : requêtes paramétrées par balises template Neon (pas de concaténation de chaînes).
 - **Admin** : `GET /api/admin-users` vérifie le jeton puis `isAdmin` ; sinon `401` ou `403`.
-- **Règles d'administration** : le premier compte créé (table `users` vide) devient administrateur. Si `ADMIN_EMAIL` est défini dans Netlify, le compte ayant cet e-mail est promu administrateur à son inscription et à sa connexion.
+- **Règles d'administration** : le premier compte créé (table `users` vide) devient administrateur. Si `ADMIN_EMAIL` est défini dans Vercel, le compte ayant cet e-mail est promu administrateur à son inscription et à sa connexion.
 - **Anciens comptes** : un compte Neon créé avant Firebase (même e-mail, `firebase_uid` vide) est rattaché automatiquement au premier jeton Firebase vérifié portant cet e-mail (`email_verified` obligatoire). Sa progression et son rôle admin sont conservés.
 
 ### 6.5 Fonctions serveur
 
-- `netlify/lib/db.mjs` :
-  - `getDatabaseUrl()` lit `DATABASE_URL`, sinon `NETLIFY_DB_URL`, sinon `NETLIFY_DATABASE_URL`.
+- `api/_lib/http.js` :
+  - `sendJson(res, body, status, headers)` écrit une réponse JSON sans cache ;
+  - `getMethod(req)` et `getHeader(req, name)` lisent la méthode et un en-tête ;
+  - `readBodyText(req, maxBytes)` lit le corps en texte (déjà analysé par Vercel ou via le flux) et refuse au-delà de la limite (`payload_too_large`).
+- `api/_lib/db.js` :
+  - `getDatabaseUrl()` lit `DATABASE_URL`, sinon `POSTGRES_URL`.
   - `getSql()` renvoie un client Neon ou `null` si aucune URL n'est configurée.
   - `ensureSchema(sql)` crée les trois tables (une seule fois par instance de fonction, via une promesse mémorisée ; réessayée en cas d'échec).
-  - `json(body, status, headers)` renvoie une `Response` JSON sans cache.
   - `isPlainObject(value)` vérifie qu'une valeur est un objet simple.
-- `netlify/lib/firebase.mjs` : `getFirebaseProjectId()` lit `FIREBASE_PROJECT_ID`, sinon `VITE_FIREBASE_PROJECT_ID` ; `verifyFirebaseIdToken(idToken)` renvoie `{ ok: true, token: { uid, email, emailVerified, name, provider } }` ou `{ ok: false, error: 'firebase_not_configured' | 'auth_unavailable' | 'invalid_token' }`.
-- `netlify/lib/auth.mjs` :
+- `api/_lib/firebase.js` : `getFirebaseProjectId()` lit `FIREBASE_PROJECT_ID`, sinon `VITE_FIREBASE_PROJECT_ID` ; `verifyFirebaseIdToken(idToken)` renvoie `{ ok: true, token: { uid, email, emailVerified, name, provider } }` ou `{ ok: false, error: 'firebase_not_configured' | 'auth_unavailable' | 'invalid_token' }`.
+- `api/_lib/auth.js` :
   - `bearerToken(request)` lit l'en-tête `Authorization: Bearer …` ;
   - `authenticate(sql, request)` vérifie le jeton, exige `email_verified`, puis crée le compte Neon ou le met à jour (`ensureFirebaseUser` : recherche par `firebase_uid`, rattachement d'un ancien compte par e-mail vérifié, sinon insertion ; premier compte ou `ADMIN_EMAIL` = admin) ; renvoie `{ user, token }` ou `{ error, status }` ;
   - `publicUser(row)` extrait les champs publics (`id`, `name`, `email`, `isAdmin`, `createdAt`) ;
-  - `adminEmailFromEnv()` lit `ADMIN_EMAIL` en minuscules ;
-  - `readJson(request, maxBytes)` lit et valide un corps JSON.
-- `netlify/functions/auth.mjs` : `GET` authentifie le jeton, synchronise le compte Neon et renvoie `{ user }` ; `401 unauthenticated`, `403 email_not_verified`, `503 firebase_not_configured` ou `auth_unavailable`.
-- `netlify/functions/admin-users.mjs` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` (comptage des clés dans les objets de progression). Les comptes sont triés par date d'inscription.
-- `netlify/functions/progress.mjs` : `GET` renvoie `{ progress, updatedAt }` (ou `progress: null`) ; `PUT` valide l'objet et fait un `INSERT ... ON CONFLICT (user_id) DO UPDATE`.
+  - `adminEmailFromEnv()` lit `ADMIN_EMAIL` en minuscules.
+- `api/auth.js` : `GET` authentifie le jeton, synchronise le compte Neon et renvoie `{ user }` ; `401 unauthenticated`, `403 email_not_verified`, `503 firebase_not_configured` ou `auth_unavailable`.
+- `api/admin-users.js` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` (comptage des clés dans les objets de progression). Les comptes sont triés par date d'inscription.
+- `api/progress.js` : `GET` renvoie `{ progress, updatedAt }` (ou `progress: null`) ; `PUT` valide l'objet et fait un `INSERT ... ON CONFLICT (user_id) DO UPDATE`.
 
 ---
 
@@ -520,7 +523,7 @@ Inscription, connexion, déconnexion, vérification d'e-mail et mot de passe oub
 | `payload_too_large` | 413 | Corps trop volumineux |
 | `invalid_progress` | 400 | Objet progression manquant ou invalide |
 | `method_not_allowed` | 405 | Méthode HTTP non supportée |
-| `server_error` | 500 | Erreur interne (détails dans les logs Netlify) |
+| `server_error` | 500 | Erreur interne (détails dans les logs Vercel) |
 | `sync_unavailable` | côté client | Serveur ou fonction injoignable |
 
 ---
@@ -535,45 +538,38 @@ Inscription, connexion, déconnexion, vérification d'e-mail et mot de passe oub
 | `npm run build` | `tsc --noEmit` puis `vite build` dans `dist/` |
 | `npm run preview` | Sert le build sur `0.0.0.0:3000` |
 
-### 10.2 Netlify
+### 10.2 Vercel
 
-`netlify.toml` :
+Le dossier `api/` contient les fonctions serverless : `api/auth.js`, `api/admin-users.js`, `api/progress.js`, et le code partagé dans `api/_lib/`. `vercel.json` :
 
-```toml
-[build]
-  command = "npm run build"
-  publish = "dist"
-
-[functions]
-  directory = "netlify/functions"
-
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/:splat"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+```json
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
 ```
+
+Les routes `/api/*` sont servies par les fonctions du dossier `api/` ; les autres routes renvoient vers `/index.html`. En local, `npx vercel dev` lance le site et les fonctions ensemble.
 
 Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` et `VITE_FIREBASE_APP_ID` (obligatoires pour l'authentification ; `FIREBASE_PROJECT_ID` facultative pour remplacer `VITE_FIREBASE_PROJECT_ID` côté serveur).
 
 Étapes :
 
 1. Pousser le dépôt sur GitHub (`main`).
-2. Sur Netlify : **Add new site → Import an existing project**, choisir le dépôt.
-3. Ajouter `DATABASE_URL` dans **Site configuration → Environment variables** (la chaîne de connexion Neon, avec `?sslmode=require`).
-4. Dans la console Firebase : créer le projet, activer **Authentication → Sign-in method → E-mail/Mot de passe**, ajouter le domaine Netlify dans **Authentication → Settings → Authorized domains**, puis enregistrer une application Web et copier `apiKey`, `authDomain`, `projectId`, `appId` dans les quatre variables `VITE_FIREBASE_*` de Netlify.
+2. Sur Vercel : **Add New → Project**, importer le dépôt GitHub.
+3. Ajouter `DATABASE_URL` dans **Project Settings → Environment Variables** (la chaîne de connexion Neon, avec `?sslmode=require`).
+4. Dans la console Firebase : créer le projet, activer **Authentication → Sign-in method → E-mail/Mot de passe**, ajouter le domaine Vercel dans **Authentication → Settings → Authorized domains**, puis enregistrer une application Web et copier `apiKey`, `authDomain`, `projectId`, `appId` dans les quatre variables `VITE_FIREBASE_*` de Vercel.
 5. Déployer (ou relancer le déploiement : les variables `VITE_*` sont lues au moment du build).
 6. Ouvrir le site, créer le premier compte, puis ouvrir le lien de vérification reçu par e-mail : le compte devient administrateur.
 7. Vérifier `/api/auth` : `{"error":"unauthenticated"}` signifie que la fonction et la base communiquent.
 
 ### 10.3 Vérifier que la base et le site communiquent
 
-1. `GET https://VOTRE-SITE.netlify.app/api/auth`
+1. `GET https://VOTRE-SITE.vercel.app/api/auth`
    - `{"error":"unauthenticated"}` : tout va bien (fonction exécutée, schéma vérifié).
    - `{"error":"database_not_configured"}` : `DATABASE_URL` absente ou déploiement non relancé.
    - Page HTML : fonctions non déployées ou redirection `/api/*` absente.
@@ -589,11 +585,12 @@ Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `VITE_FIR
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| « Connexion indisponible » + base non activée | `DATABASE_URL` absente | Ajouter la variable dans Netlify et redéployer |
-| « Connexion indisponible » + Firebase non configuré | Variables `VITE_FIREBASE_*` absentes ou déploiement non relancé | Ajouter les quatre variables dans Netlify et redéployer |
-| « Connexion indisponible » sur un aperçu freebuff | Pas de fonctions serveur sur cet hébergement | Utiliser le site Netlify |
+| « Connexion indisponible » + base non activée | `DATABASE_URL` absente | Ajouter la variable dans Vercel et redéployer |
+| « Connexion indisponible » + Firebase non configuré | Variables `VITE_FIREBASE_*` absentes ou déploiement non relancé | Ajouter les quatre variables dans Vercel et redéployer |
+| « Connexion indisponible » sur un aperçu freebuff | Pas de fonctions serveur sur cet hébergement | Utiliser le site Vercel |
 | `provider_not_enabled` à l'inscription ou à la connexion | E-mail/Mot de passe désactivé dans Firebase | Authentication → Sign-in method → activer E-mail/Mot de passe |
-| `unauthorized_domain` en envoyant un e-mail | Domaine du site absent des domaines autorisés Firebase | Authentication → Settings → Authorized domains → ajouter `VOTRE-SITE.netlify.app` |
+| `unauthorized_domain` en envoyant un e-mail | Domaine du site absent des domaines autorisés Firebase | Authentication → Settings → Authorized domains → ajouter `VOTRE-SITE.vercel.app` |
+| Réponse HTML sur `/api/auth` | Fonction absente ou erreur de déploiement | Vérifier les logs de la fonction dans Vercel (Deployments → Functions) |
 | `unauthenticated` alors que Firebase est configuré | `VITE_FIREBASE_PROJECT_ID` ne correspond pas au projet du jeton, ou jeton expiré | Vérifier la variable, puis se déconnecter et se reconnecter |
 | E-mails non reçus | Message en spam, ou adresse erronée | Regarder les spams ; vérifier l'adresse dans Firebase Authentication → Users ; utiliser « Renvoyer l'e-mail de vérification » |
 | Compte bloqué sur « Vérifiez votre e-mail » | Le lien n'a pas encore été ouvert | Ouvrir le lien reçu (ou le renvoyer), puis « J'ai vérifié mon e-mail » ; le lien expire au bout de 3 jours |
@@ -605,7 +602,7 @@ Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `VITE_FIR
 
 ## 11. Limites connues
 
-- **Aperçu freebuff** (`freebuff-sites-build/`) : site statique sans fonctions serveur ; l'écran de connexion y affiche « Connexion indisponible ». Les comptes fonctionnent sur Netlify.
+- **Aperçu freebuff** (`freebuff-sites-build/`) : site statique sans fonctions serveur ; l'écran de connexion y affiche « Connexion indisponible ». Les comptes fonctionnent sur Vercel.
 - **Ancienne table `progress`** : conservée dans les bases existantes, plus lue ni écrite.
 - **Sauvegarde d'état des labs** : la configuration en cours et les sessions terminal sont stockées par navigateur (non synchronisées entre appareils) ; seuls les résultats (labs terminés, objectifs, scores…) sont liés au compte.
 - **Simulation** : les réseaux, serveurs et services sont virtuels ; aucune commande n'est exécutée sur une vraie machine.

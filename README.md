@@ -18,13 +18,13 @@ Chaque personne crée un compte pour conserver sa progression (labs, leçons, ti
 |---|---|
 | **Type** | Application web (React + Vite + TypeScript) |
 | **Comptes** | E-mail + mot de passe (Firebase Authentication), e-mail vérifié à l'inscription |
-| **Base de données** | Postgres (Neon) via les fonctions Netlify |
-| **Hébergement** | Netlify (site + fonctions serverless) |
+| **Base de données** | Postgres (Neon) via les fonctions Vercel |
+| **Hébergement** | Vercel (site + fonctions serverless) |
 | **Prix** | 100 % gratuit |
 | **Langue** | Français |
 
 Démo statique (sans comptes, car sans fonctions serveur) : https://reseaux-lab-1z934g.freebuff.site  
-Pour utiliser les comptes et la progression, ouvrez le site déployé sur Netlify.
+Pour utiliser les comptes et la progression, ouvrez le site déployé sur Vercel.
 
 ---
 
@@ -76,10 +76,10 @@ Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticke
 | Côté | Outils |
 |---|---|
 | Frontend | React 19, TypeScript, Vite 8, React Router 7, lucide-react, polices Inter / Space Grotesk / JetBrains Mono |
-| Backend | Fonctions Netlify (`netlify/functions`, format Web Request/Response) |
+| Backend | Fonctions serverless Vercel (`api/`, API Node `req`/`res`) |
 | Base de données | Postgres Neon via `@neondatabase/serverless` |
 | Authentification | Firebase Authentication (mots de passe gérés par Google, vérification d'e-mail, mot de passe oublié) ; le serveur vérifie le jeton Firebase (RS256, clés publiques Google) |
-| Hébergement | Netlify (build `npm run build`, dossier `dist`) |
+| Hébergement | Vercel (build `npm run build`, dossier `dist`) |
 
 ## Démarrage local
 
@@ -92,15 +92,15 @@ npm run build     # vérification TypeScript + build de production dans dist/
 npm run preview   # prévisualiser le build
 ```
 
-Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche « Connexion indisponible ». Pour tester les comptes, il faut les fonctions Netlify et une base Neon (voir ci-dessous).
+Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche « Connexion indisponible ». Pour tester les comptes et les routes `/api/*` en local, utilisez `npx vercel dev` (avec une base Neon et les variables `VITE_FIREBASE_*`).
 
-## Variables d'environnement (Netlify)
+## Variables d'environnement (Vercel)
 
-À ajouter dans **Site configuration → Environment variables**, puis redéployer.
+À ajouter dans **Project Settings → Environment Variables**, puis redéployer.
 
 | Variable | Obligatoire | Rôle |
 |---|---|---|
-| `DATABASE_URL` | Oui | Chaîne de connexion Postgres Neon (ou `NETLIFY_DB_URL` / `NETLIFY_DATABASE_URL` en secours) |
+| `DATABASE_URL` | Oui | Chaîne de connexion Postgres Neon (ou `POSTGRES_URL` en secours) |
 | `ADMIN_EMAIL` | Non | E-mail promu automatiquement administrateur |
 | `VITE_FIREBASE_API_KEY` | Oui | Clé API web Firebase (visible dans le navigateur, ce n'est pas un secret) |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Oui | Domaine d'authentification Firebase, ex. `mon-projet.firebaseapp.com` |
@@ -108,41 +108,40 @@ Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche 
 | `VITE_FIREBASE_APP_ID` | Oui | Identifiant de l'application web Firebase |
 | `FIREBASE_PROJECT_ID` | Non | Remplace `VITE_FIREBASE_PROJECT_ID` côté serveur si vous préférez une variable distincte |
 
-Les variables `VITE_*` sont intégrées au site au moment du build : après les avoir ajoutées ou modifiées dans Netlify, **relancez un déploiement**. Les quatre valeurs se trouvent dans la console Firebase (Paramètres du projet → Vos apps → application Web).
+Les variables `VITE_*` sont intégrées au site au moment du build : après les avoir ajoutées ou modifiées dans Vercel, **relancez un déploiement**. Les quatre valeurs se trouvent dans la console Firebase (Paramètres du projet → Vos apps → application Web).
 
 Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables `users` (avec la colonne `firebase_uid`) et `user_progress` sont créées ou migrées automatiquement au premier appel. Les anciennes tables `sessions` et `password_resets` ne sont plus utilisées.
 
 Le **premier compte créé** sur le site devient administrateur. Si `ADMIN_EMAIL` est défini, ce compte devient aussi administrateur à la connexion.
 
-> Ne mettez jamais la chaîne de connexion dans le dépôt : uniquement dans les variables Netlify.
+> Ne mettez jamais la chaîne de connexion dans le dépôt : uniquement dans les variables Vercel.
 
 ### Configurer Firebase (une seule fois)
 
 1. Ouvrir [console.firebase.google.com](https://console.firebase.google.com) → **Ajouter un projet** (Google Analytics n'est pas nécessaire).
 2. **Build → Authentication → Commencer**, puis onglet **Sign-in method** → activer **E-mail/Mot de passe** → Enregistrer.
-3. Onglet **Settings → Authorized domains** → **Add domain** : ajouter le domaine Netlify du site (`VOTRE-SITE.netlify.app`). Garder `localhost` pour le développement local.
-4. **Paramètres du projet** (roue dentée) → **Général** → **Vos apps** → icône Web `</>` → enregistrer l'application « Netelier » → copier `apiKey`, `authDomain`, `projectId` et `appId` dans les variables Netlify ci-dessus.
+3. Onglet **Settings → Authorized domains** → **Add domain** : ajouter le domaine Vercel du site (`VOTRE-SITE.vercel.app`). Garder `localhost` pour le développement local.
+4. **Paramètres du projet** (roue dentée) → **Général** → **Vos apps** → icône Web `</>` → enregistrer l'application « Netelier » → copier `apiKey`, `authDomain`, `projectId` et `appId` dans les variables Vercel ci-dessus.
 5. Facultatif : **Authentication → Templates** pour changer l'objet ou le texte des e-mails. L'expéditeur par défaut est `noreply@VOTRE-PROJET.firebaseapp.com` ; aucun domaine n'est à acheter ni à vérifier.
-6. Relancer le déploiement Netlify.
+6. Relancer le déploiement Vercel.
 
 Aucune clé privée ni fichier de compte de service n'est nécessaire : le serveur vérifie les jetons Firebase avec les clés publiques de Google et l'identifiant du projet. Les liens des e-mails (vérification, mot de passe oublié) passent par la page hébergée de Firebase puis renvoient sur le site.
 
-## Déploiement Netlify
+## Déploiement Vercel
 
-Le dépôt contient déjà `netlify.toml` :
+Le dépôt contient déjà `vercel.json` :
 
-- build : `npm run build`
-- publication : `dist`
-- fonctions : `netlify/functions`
-- redirection `/api/*` vers `/.netlify/functions/:splat`
-- redirection `/*` vers `/index.html` (application monopage)
+- framework : Vite (`npm run build`, dossier `dist`)
+- fonctions serverless : dossier `api/` (`api/auth.js`, `api/admin-users.js`, `api/progress.js`)
+- routes `/api/*` servies par les fonctions ; toute autre route renvoie vers `/index.html` (application monopage)
+- code partagé dans `api/_lib/` (non exposé comme route)
 
-Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL` et les quatre variables `VITE_FIREBASE_*`, déployez, puis créez le premier compte.
+Importez le dépôt GitHub dans Vercel, ajoutez `DATABASE_URL` et les quatre variables `VITE_FIREBASE_*`, déployez, puis créez le premier compte.
 
 ### Vérifier que la base répond
 
-1. Ouvrir `https://VOTRE-SITE.netlify.app/api/auth` dans le navigateur.
-   - `{"error":"unauthenticated"}` : la fonction Netlify joint la base Neon et les tables sont prêtes.
+1. Ouvrir `https://VOTRE-SITE.vercel.app/api/auth` dans le navigateur.
+   - `{"error":"unauthenticated"}` : la fonction Vercel joint la base Neon et les tables sont prêtes.
    - `{"error":"database_not_configured"}` : `DATABASE_URL` manque ou le site n'a pas été redéployé.
    - Page HTML du site : les fonctions ne sont pas déployées.
 2. Se connecter avec le compte admin : la page **Utilisateurs** doit lister les comptes.
@@ -153,10 +152,12 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL` et les quatre v
 ```text
 .
 ├── index.html
-├── netlify.toml
-├── netlify/
-│   ├── functions/          # API : auth, admin-users, progress
-│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (comptes liés à Firebase), firebase.mjs (vérification des jetons)
+├── vercel.json
+├── api/
+│   ├── auth.js            # GET /api/auth
+│   ├── admin-users.js     # GET /api/admin-users
+│   ├── progress.js        # GET/PUT /api/progress
+│   └── _lib/              # db.js (Neon + schéma), auth.js (comptes liés à Firebase), firebase.js (vérification des jetons), http.js (helpers req/res)
 ├── src/
 │   ├── App.tsx             # Routes et portail de connexion
 │   ├── main.tsx            # AuthProvider + ProgressProvider + Router

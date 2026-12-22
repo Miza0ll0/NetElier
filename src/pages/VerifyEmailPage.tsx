@@ -22,7 +22,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   auth_error: "L'opération a échoué. Réessayez dans un instant.",
   unauthenticated: 'Votre session a expiré. Reconnectez-vous.',
   firebase_not_configured:
-    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Netlify, puis redéployez.",
+    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Vercel, puis redéployez.",
 };
 
 export default function VerifyEmailPage() {

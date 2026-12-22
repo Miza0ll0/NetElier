@@ -18,11 +18,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_email: 'Adresse e-mail invalide.',
   invalid_name: 'Le nom doit contenir au moins 2 caractères.',
   database_not_configured:
-    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
+    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel, puis redéployez le site.",
   sync_unavailable: 'Connexion au serveur impossible pour le moment. Réessayez dans un instant.',
   server_error: 'Le serveur a rencontré une erreur. Réessayez dans un instant.',
   firebase_not_configured:
-    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Netlify, puis redéployez.",
+    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Vercel, puis redéployez.",
   provider_not_enabled:
     "La connexion par e-mail n'est pas activée dans Firebase. Activez E-mail/Password dans Authentication → Sign-in method.",
   unauthorized_domain:

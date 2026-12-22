@@ -3,7 +3,7 @@ import { neon } from '@neondatabase/serverless';
 let schemaReadyPromise = null;
 
 export function getDatabaseUrl() {
-  return process.env.DATABASE_URL || process.env.NETLIFY_DB_URL || process.env.NETLIFY_DATABASE_URL || '';
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 }
 
 export function getSql() {
@@ -46,17 +46,6 @@ export function ensureSchema(sql) {
     });
   }
   return schemaReadyPromise;
-}
-
-export function json(body, status = 200, headers = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...headers,
-    },
-  });
 }
 
 export function isPlainObject(value) {

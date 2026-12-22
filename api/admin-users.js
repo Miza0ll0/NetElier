@@ -1,23 +1,24 @@
-import { ensureSchema, getSql, isPlainObject, json } from '../lib/db.mjs';
-import { authenticate } from '../lib/auth.mjs';
+import { ensureSchema, getSql, isPlainObject } from './_lib/db.js';
+import { authenticate } from './_lib/auth.js';
+import { getMethod, sendJson } from './_lib/http.js';
 
 function countEntries(value) {
   return isPlainObject(value) ? Object.keys(value).length : 0;
 }
 
-export default async function handler(request) {
+export default async function handler(req, res) {
   const sql = getSql();
-  if (!sql) return json({ error: 'database_not_configured' }, 503);
+  if (!sql) return sendJson(res, { error: 'database_not_configured' }, 503);
 
-  const method = request.method.toUpperCase();
-  if (method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+  const method = getMethod(req);
+  if (method !== 'GET') return sendJson(res, { error: 'method_not_allowed' }, 405);
 
   try {
     await ensureSchema(sql);
 
-    const auth = await authenticate(sql, request);
-    if (auth.error) return json({ error: auth.error }, auth.status);
-    if (!auth.user.isAdmin) return json({ error: 'forbidden' }, 403);
+    const auth = await authenticate(sql, req);
+    if (auth.error) return sendJson(res, { error: auth.error }, auth.status);
+    if (!auth.user.isAdmin) return sendJson(res, { error: 'forbidden' }, 403);
 
     const rows = await sql`
       SELECT u.id, u.name, u.email, u.is_admin, u.created_at, u.last_login_at,
@@ -45,9 +46,9 @@ export default async function handler(request) {
       };
     });
 
-    return json({ users });
+    return sendJson(res, { users });
   } catch (error) {
     console.error('admin-users function error', error);
-    return json({ error: 'server_error' }, 500);
+    return sendJson(res, { error: 'server_error' }, 500);
   }
 }

@@ -1,6 +1,5 @@
-import { verifyFirebaseIdToken } from './firebase.mjs';
-
-const MAX_BODY_BYTES = 64 * 1024;
+import { verifyFirebaseIdToken } from './firebase.js';
+import { getHeader } from './http.js';
 
 export function adminEmailFromEnv() {
   return (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
@@ -16,22 +15,8 @@ export function publicUser(row) {
   };
 }
 
-export async function readJson(request, maxBytes = MAX_BODY_BYTES) {
-  const raw = await request.text();
-  if (raw.length > maxBytes) return { error: 'payload_too_large' };
-  try {
-    const payload = JSON.parse(raw);
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      return { error: 'invalid_json' };
-    }
-    return { payload };
-  } catch {
-    return { error: 'invalid_json' };
-  }
-}
-
 export function bearerToken(request) {
-  const header = request.headers.get('authorization') ?? '';
+  const header = getHeader(request, 'authorization');
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match ? match[1].trim() : '';
 }
@@ -126,7 +111,7 @@ async function ensureFirebaseUser(sql, claims) {
 }
 
 /**
- * Authentifie la requête avec le jeton Firebase (en-tête `Authorization: Bearer …`),
+ * Authentifie la requête Node (en-tête `Authorization: Bearer …`),
  * puis crée ou met à jour le compte correspondant dans Neon.
  */
 export async function authenticate(sql, request) {

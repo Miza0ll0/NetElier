@@ -5,7 +5,7 @@ import { useProgress } from '../lib/progress';
 
 const ERROR_MESSAGES: Record<string, string> = {
   database_not_configured:
-    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
+    "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel, puis redéployez le site.",
   unauthenticated: 'Votre session a expiré. Déconnectez-vous puis reconnectez-vous.',
   sync_unavailable: 'Enregistrement impossible pour le moment. Réessayez dans un instant.',
   server_error: 'La base de données a renvoyé une erreur. Réessayez dans un instant.',
