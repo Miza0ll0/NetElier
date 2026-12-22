@@ -1,14 +1,44 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, CircleHelp, RotateCcw, Terminal, Trophy, X } from 'lucide-react';
-import { createQuizSession, type QuizSessionQuestion } from '../data/quiz';
+import { createQuizSession, quizQuestions, type QuizSessionQuestion } from '../data/quiz';
 import { useProgress } from '../lib/progress';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+const SEEN_KEY = 'netelier:quiz:seen:v1';
+
+function loadSeen(): string[] {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSeen(ids: string[]): void {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(ids));
+  } catch {
+    // Stockage local indisponible : le tirage reste aléatoire.
+  }
+}
+
+/** Tire 8 questions en évitant celles des derniers quiz, pour ne jamais rejouer le même questionnaire. */
+function startSession(): QuizSessionQuestion[] {
+  const seen = loadSeen();
+  const quiz = createQuizSession(8, seen);
+  const ids = quiz.map((question) => question.originalId);
+  const keep = Math.max(0, Math.min(24, quizQuestions.length - 8));
+  saveSeen([...ids, ...seen].slice(0, keep));
+  return quiz;
+}
 
 export default function CliQuiz() {
   const { recordQuiz, quizBest, quizTotal, quizAttempts } = useProgress();
-  const [quiz, setQuiz] = useState<QuizSessionQuestion[]>(() => createQuizSession(8));
+  const [quiz, setQuiz] = useState<QuizSessionQuestion[]>(() => startSession());
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [score, setScore] = useState(0);
@@ -36,7 +66,7 @@ export default function CliQuiz() {
   };
 
   const restart = () => {
-    setQuiz(createQuizSession(8));
+    setQuiz(startSession());
     setIndex(0);
     setSelected(null);
     setScore(0);
@@ -212,7 +242,7 @@ export default function CliQuiz() {
             <strong>{quizAttempts}</strong>
           </div>
           <p className="aside-note">
-            Chaque session tire 8 questions parmi 12, dans un ordre différent.
+            Chaque session tire 8 questions parmi {quizQuestions.length}, sans reprendre celles des derniers quiz.
           </p>
         </div>
       </aside>

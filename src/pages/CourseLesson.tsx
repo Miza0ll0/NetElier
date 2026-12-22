@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Boxes,
   Check,
   CircleCheckBig,
   Clock,
@@ -29,6 +30,7 @@ const ACTION_LABEL: Record<CourseAction['kind'], string> = {
   room: 'Ouvrir la salle',
   ticket: 'Ouvrir le ticket',
   training: 'S’entraîner',
+  builder: 'Ouvrir le constructeur',
 };
 
 function actionDone(
@@ -36,6 +38,11 @@ function actionDone(
   progress: ReturnType<typeof useProgress>,
 ): boolean {
   const id = action.to.split('/').filter(Boolean).pop() ?? '';
+  if (action.kind === 'builder') {
+    const query = action.to.split('?')[1] ?? '';
+    const scenarioId = new URLSearchParams(query).get('scenario') ?? 'libre';
+    return scenarioId !== 'libre' && progress.isBuilderDone(scenarioId);
+  }
   if (action.kind === 'lab') return progress.isLabDone(id);
   if (action.kind === 'ticket') return progress.isTicketDone(id);
   if (action.kind === 'room') {
@@ -97,6 +104,8 @@ export default function CourseLesson() {
                 <span className="lesson-action-icon">
                   {action.kind === 'lab' ? (
                     <FlaskConical size={17} />
+                  ) : action.kind === 'builder' ? (
+                    <Boxes size={17} />
                   ) : action.kind === 'ticket' ? (
                     <Wrench size={17} />
                   ) : action.kind === 'training' ? (

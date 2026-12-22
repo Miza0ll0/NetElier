@@ -15,7 +15,7 @@ const API_URL = '/api/progress';
 
 export type SaveStatus = 'off' | 'loading' | 'saving' | 'saved' | 'error';
 
-interface ProgressState {
+export interface ProgressState {
   labs: Record<string, string>;
   tickets: Record<string, string>;
   quizBest: number;
@@ -27,6 +27,7 @@ interface ProgressState {
   cyberTasks: Record<string, string[]>;
   cyberRooms: Record<string, string>;
   lessons: Record<string, string>;
+  builders: Record<string, string>;
 }
 
 interface ProgressContextValue extends ProgressState {
@@ -42,6 +43,8 @@ interface ProgressContextValue extends ProgressState {
   recordSubnetAnswer: (correct: boolean, streakAfterAnswer: number) => void;
   isLessonDone: (lessonId: string) => boolean;
   markLessonDone: (lessonId: string) => void;
+  isBuilderDone: (scenarioId: string) => boolean;
+  markBuilderDone: (scenarioId: string) => void;
   saveStatus: SaveStatus;
   saveError: string | null;
   syncNow: () => Promise<void>;
@@ -59,6 +62,7 @@ const defaultState: ProgressState = {
   cyberTasks: {},
   cyberRooms: {},
   lessons: {},
+  builders: {},
 };
 
 function isRecord(value: unknown): value is Record<string, string> {
@@ -82,6 +86,7 @@ function normalizeState(parsed: Partial<ProgressState> | null | undefined): Prog
         : {},
     cyberRooms: isRecord(parsed.cyberRooms) ? parsed.cyberRooms : {},
     lessons: isRecord(parsed.lessons) ? parsed.lessons : {},
+    builders: isRecord(parsed.builders) ? parsed.builders : {},
   };
 }
 
@@ -119,6 +124,7 @@ function mergeProgress(local: ProgressState, remote: ProgressState): ProgressSta
     labs: { ...local.labs, ...remote.labs },
     tickets: { ...local.tickets, ...remote.tickets },
     lessons: { ...local.lessons, ...remote.lessons },
+    builders: { ...local.builders, ...remote.builders },
     cyberRooms: { ...local.cyberRooms, ...remote.cyberRooms },
     cyberTasks: mergeCyberTasks(local.cyberTasks, remote.cyberTasks),
     quizBest: Math.max(local.quizBest, remote.quizBest),
@@ -347,6 +353,16 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const markBuilderDone = useCallback((scenarioId: string) => {
+    setProgress((prev) => {
+      if (prev.builders[scenarioId]) return prev;
+      return {
+        ...prev,
+        builders: { ...prev.builders, [scenarioId]: new Date().toISOString() },
+      };
+    });
+  }, []);
+
   const recordQuiz = useCallback((score: number, total: number) => {
     setProgress((prev) => ({
       ...prev,
@@ -381,6 +397,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       recordSubnetAnswer,
       isLessonDone: (lessonId: string) => Boolean(progress.lessons[lessonId]),
       markLessonDone,
+      isBuilderDone: (scenarioId: string) => Boolean(progress.builders[scenarioId]),
+      markBuilderDone,
       saveStatus,
       saveError,
       syncNow,
@@ -394,6 +412,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       recordQuiz,
       recordSubnetAnswer,
       markLessonDone,
+      markBuilderDone,
       saveStatus,
       saveError,
       syncNow,

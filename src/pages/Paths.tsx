@@ -14,7 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { labs } from '../data/labs';
-import { totalLessons } from '../data/courses';
+import { allLessons, totalLessons } from '../data/courses';
 import { linuxRooms } from '../data/linuxRooms';
 import { tickets } from '../data/tickets';
 import { cyberRooms, totalCyberPoints } from '../data/cyber';
@@ -57,7 +57,7 @@ function PathLabStep({ lab, index }: PathLabStepProps) {
 }
 
 function courseTracksDone(isLessonDone: (id: string) => boolean): number {
-  return ['reseau-decouvrir', 'reseau-cables', 'reseau-ip', 'reseau-subnet', 'reseau-vlan', 'reseau-trunk', 'reseau-routage', 'reseau-securite-ports', 'reseau-acl', 'reseau-depannage', 'linux-terminal', 'linux-recherche', 'linux-permissions', 'linux-services', 'linux-journaux', 'linux-admin', 'cyber-cadre', 'cyber-recon', 'cyber-web', 'cyber-secrets', 'cyber-soc', 'cyber-defense', 'cyber-parcours', 'fix-methode', 'fix-couche2', 'fix-securite', 'fix-routage', 'fix-entreprise'].filter(isLessonDone).length;
+  return allLessons.filter((lesson) => isLessonDone(lesson.id)).length;
 }
 
 function labIds(ids: string[]): Lab[] {
@@ -429,6 +429,34 @@ export default function Paths() {
                   <p>
                     Trois postes, un commutateur, deux routeurs. Supprimez une route, déplacez un
                     port, testez, recommencez.
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+              <Link to="/constructeur" className="path-step path-tool-step sandbox-step">
+                <span className="path-step-bullet">
+                  <Boxes size={16} />
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">Façon Packet Tracer · 3 défis</span>
+                  <h4>Constructeur réseau</h4>
+                  <p>
+                    Ajoutez postes, commutateurs et routeurs, câblez-les, configurez-les et construisez
+                    de zéro un réseau d’école, une PME ou une agence multi-sites.
+                  </p>
+                </div>
+                <ArrowRight size={16} className="path-step-arrow" />
+              </Link>
+              <Link to="/rangs" className="path-step path-tool-step sandbox-step">
+                <span className="path-step-bullet">
+                  <Trophy size={16} />
+                </span>
+                <div className="path-step-body">
+                  <span className="path-step-kicker">XP · rangs · défis hebdo</span>
+                  <h4>Rangs &amp; défis</h4>
+                  <p>
+                    Gagnez de l’expérience à chaque activité, grimpez les rangs et relevez les défis
+                    qui changent chaque semaine.
                   </p>
                 </div>
                 <ArrowRight size={16} className="path-step-arrow" />

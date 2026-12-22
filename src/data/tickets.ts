@@ -1,5 +1,5 @@
 import type { NetworkState, Ticket } from '../types';
-import { findAccessList, macFor, pingWorks } from '../lib/network';
+import { findAccessList, macFor, pingWorks, testPing } from '../lib/network';
 import {
   address,
   buildNetwork,
@@ -541,7 +541,7 @@ const ticketReturnRoute: Ticket = {
   ],
   solution: [
     {
-      device: 'R2-LYON',
+      device: 'R2',
       commands: [
         'enable',
         'configure terminal',
@@ -563,7 +563,7 @@ const ticketReturnRoute: Ticket = {
     address('R2-LYON', 'Gi0/0', '10.20.0.1/24', 'LAN de Lyon'),
     address('SRV-LYON', 'Fa0', '10.20.0.10/24', 'Passerelle 10.20.0.1'),
   ],
-  defaultDeviceId: 'R2-LYON',
+  defaultDeviceId: 'R2',
   viewBox: '0 0 720 240',
   nextTicketId: 'inc-1084-masque',
 };
@@ -680,6 +680,464 @@ const ticketMask: Ticket = {
   viewBox: '0 0 760 300',
 };
 
+/* -------------------------------------------------------------------------- */
+/*  INC-1091 — L'imprimante de la scolarité a disparu du réseau               */
+/* -------------------------------------------------------------------------- */
+
+const ticketPrinterVlan: Ticket = {
+  id: 'inc-1091-imprimante-vlan',
+  number: 'INC-1091',
+  order: 7,
+  title: "L'imprimante de la scolarité a disparu du réseau",
+  tagline: "Déplacée pendant les travaux, elle a atterri dans le mauvais VLAN.",
+  description:
+    "L'imprimante réseau de la scolarité a été débranchée puis rebranchée sur le port Fa0/3 du commutateur SW1 après le déplacement du bureau. Les postes du secrétariat la voient encore dans leur liste, mais impossible d'imprimer : elle n'a plus accès au serveur d'impression. Le technicien qui a rebranché le câble n'a touché ni au serveur ni au VLAN 30.",
+  priority: 'Haute',
+  category: 'Commutation / VLAN',
+  company: 'Lycée Victor-Hugo',
+  service: 'Scolarité · Bureau 104',
+  requester: 'Sophie Marchand — Secrétariat',
+  impact: "Aucun bulletin ne peut être imprimé : les conseils de classe commencent dans deux heures.",
+  difficulty: 'Débutant',
+  duration: '12 min',
+  topics: ['Dépannage', 'VLAN', 'Port access', 'show vlan brief'],
+  initial: buildNetwork(
+    [
+      makeSwitch(
+        'SW1',
+        330,
+        150,
+        [
+          { id: 1, name: 'default' },
+          { id: 10, name: 'BUREAU' },
+          { id: 30, name: 'SCOLAIRE' },
+        ],
+        [
+          { name: 'Fa0/1', mode: 'access', accessVlan: 10, description: 'Poste secrétariat' },
+          { name: 'Fa0/2', mode: 'access', accessVlan: 30, description: 'Serveur impression' },
+          { name: 'Fa0/3', mode: 'access', accessVlan: 1, description: 'Imprimante scolarité' },
+        ],
+      ),
+      host('PC-SECRETARIAT', 'PC-SECRETARIAT', 88, 64, '10.10.10.10'),
+      host('SRV-IMPRESSION', 'SRV-IMPRESSION', 600, 64, '10.10.30.30', undefined, 'server'),
+      host('IMPRIMANTE', 'IMPRIMANTE', 600, 236, '10.10.30.20', undefined, 'server'),
+    ],
+    [
+      ['PC-SECRETARIAT', 'Fa0', 'SW1', 'Fa0/1'],
+      ['SRV-IMPRESSION', 'Fa0', 'SW1', 'Fa0/2'],
+      ['IMPRIMANTE', 'Fa0', 'SW1', 'Fa0/3'],
+    ],
+  ),
+  objectives: [
+    objective('port-vlan', 'Fa0/3 de SW1 est en mode access dans le VLAN 30.', (state) => isAccessInVlan(state, 'SW1', 'Fa0/3', 30)),
+    objective('imprimante-serveur', "L'IMPRIMANTE joint SRV-IMPRESSION (10.10.30.30).", (state) => pingWorks(state, 'IMPRIMANTE', '10.10.30.30')),
+    objective('serveur-imprimante', 'SRV-IMPRESSION joint l’IMPRIMANTE (10.10.30.20).', (state) => pingWorks(state, 'SRV-IMPRESSION', '10.10.30.20')),
+    objective('bureau-intact', 'Fa0/1 du poste secrétariat reste dans le VLAN 10.', (state) => isAccessInVlan(state, 'SW1', 'Fa0/1', 10)),
+  ],
+  hints: [
+    "Sur SW1 : enable, puis show vlan brief. Regardez à quel VLAN appartient Fa0/3 par rapport à Fa0/2.",
+    "Fa0/3 est resté dans le VLAN 1 (default) : l'imprimante est isolée du serveur d'impression qui est dans le VLAN 30.",
+    "Passez en configuration : configure terminal, interface fa0/3, puis switchport access vlan 30. Terminez par end.",
+    "Vérifiez avec show vlan brief, puis testez ping 10.10.30.30 depuis IMPRIMANTE et ping 10.10.30.20 depuis SRV-IMPRESSION.",
+  ],
+  solution: [
+    {
+      device: 'SW1',
+      commands: [
+        'enable',
+        'show vlan brief',
+        'configure terminal',
+        'interface fa0/3',
+        'switchport access vlan 30',
+        'end',
+        'show vlan brief',
+      ],
+    },
+    {
+      device: 'IMPRIMANTE',
+      commands: ['ping 10.10.30.30'],
+    },
+    {
+      device: 'SRV-IMPRESSION',
+      commands: ['ping 10.10.30.20'],
+    },
+  ],
+  addresses: [
+    address('PC-SECRETARIAT', 'Fa0', '10.10.10.10/24', 'VLAN 10 — BUREAU'),
+    address('SRV-IMPRESSION', 'Fa0', '10.10.30.30/24', 'VLAN 30 — SCOLAIRE'),
+    address('IMPRIMANTE', 'Fa0', '10.10.30.20/24', 'VLAN 30 — SCOLAIRE (port Fa0/3 à corriger)'),
+  ],
+  defaultDeviceId: 'SW1',
+  viewBox: '0 0 720 300',
+  nextTicketId: 'inc-1095-acl-ecole',
+};
+
+/* -------------------------------------------------------------------------- */
+/*  INC-1095 — L'ACL du portail bloque les élèves                            */
+/* -------------------------------------------------------------------------- */
+
+const ticketAclStudents: Ticket = {
+  id: 'inc-1095-acl-ecole',
+  number: 'INC-1095',
+  order: 8,
+  title: "L'ACL du portail bloque les élèves",
+  tagline: 'Un refus implicite oublié coupe tout le monde sauf l’administration.',
+  description:
+    "Après l'ajout d'une règle pour bloquer un poste élève qui perturbait le portail, l'ACL ACCES-PORTAIL a été enregistrée telle quelle. Résultat : seul le poste d'administration accède encore au portail, tous les autres élèves sont refusés. Le poste fautif doit rester bloqué, mais les autres doivent retrouver l'accès.",
+  priority: 'Critique',
+  category: 'Sécurité / Filtrage',
+  company: 'Collège Montaigne',
+  service: 'Vie scolaire · Salle informatique',
+  requester: 'Karim Benali — Professeur de technologie',
+  impact: "Deux classes ne peuvent plus accéder au portail de ressources pendant l'heure de cours.",
+  difficulty: 'Intermédiaire',
+  duration: '15 min',
+  topics: ['Dépannage', 'ACL étendue', 'Refus implicite'],
+  initial: buildNetwork(
+    [
+      makeSwitch('SW1', 240, 149, [{ id: 1, name: 'default' }], [
+        { name: 'Fa0/1', mode: 'access', accessVlan: 1, description: 'PC-ADMIN' },
+        { name: 'Fa0/2', mode: 'access', accessVlan: 1, description: 'PC-ELEVE' },
+        { name: 'Fa0/3', mode: 'access', accessVlan: 1, description: 'PC-PIE' },
+        { name: 'Gi0/1', mode: 'access', accessVlan: 1, description: 'Lien vers R1' },
+      ]),
+      makeRouter(
+        'R1',
+        430,
+        149,
+        [
+          { name: 'Gi0/0', ip: '192.168.30.1', mask: '255.255.255.0', description: 'LAN ÉLÈVES' },
+          { name: 'Gi0/1', ip: '172.16.10.1', mask: '255.255.255.0', description: 'LAN PORTAIL', aclOut: 'ACCES-PORTAIL' },
+        ],
+        [],
+        'R1',
+        [
+          {
+            name: 'ACCES-PORTAIL',
+            type: 'extended',
+            entries: [
+              {
+                seq: 10,
+                action: 'permit',
+                protocol: 'ip',
+                source: { kind: 'host', ip: '192.168.30.5' },
+                dest: { kind: 'host', ip: '172.16.10.10' },
+              },
+              {
+                seq: 20,
+                action: 'deny',
+                protocol: 'ip',
+                source: { kind: 'host', ip: '192.168.30.66' },
+                dest: { kind: 'host', ip: '172.16.10.10' },
+              },
+            ],
+          },
+        ],
+      ),
+      host('PC-ADMIN', 'PC-ADMIN', 88, 52, '192.168.30.5', '192.168.30.1'),
+      host('PC-ELEVE', 'PC-ELEVE', 88, 149, '192.168.30.20', '192.168.30.1'),
+      host('PC-PIE', 'PC-PIE', 88, 246, '192.168.30.66', '192.168.30.1'),
+      host('SRV-PORTAIL', 'SRV-PORTAIL', 690, 149, '172.16.10.10', '172.16.10.1', 'server'),
+    ],
+    [
+      ['PC-ADMIN', 'Fa0', 'SW1', 'Fa0/1'],
+      ['PC-ELEVE', 'Fa0', 'SW1', 'Fa0/2'],
+      ['PC-PIE', 'Fa0', 'SW1', 'Fa0/3'],
+      ['SW1', 'Gi0/1', 'R1', 'Gi0/0'],
+      ['R1', 'Gi0/1', 'SRV-PORTAIL', 'Fa0'],
+    ],
+  ),
+  objectives: [
+    objective('acl-presente', "L'ACL étendue ACCES-PORTAIL existe toujours sur R1.", (state) => {
+      const acl = findAccessList(state.devices.R1, 'ACCES-PORTAIL');
+      return Boolean(acl && acl.type === 'extended');
+    }),
+    objective('pie-bloque-regle', 'Le poste pie 192.168.30.66 reste explicitement refusé vers le portail.', (state) => {
+      const acl = findAccessList(state.devices.R1, 'ACCES-PORTAIL');
+      return Boolean(
+        acl?.entries.some(
+          (entry) =>
+            entry.action === 'deny' &&
+            entry.source.kind === 'host' &&
+            entry.source.ip === '192.168.30.66' &&
+            entry.dest?.kind === 'host' &&
+            entry.dest.ip === '172.16.10.10',
+        ),
+      );
+    }),
+    objective('permit-any', "L'ACL autorise de nouveau le reste du trafic (permit ip any any).", (state) => {
+      const acl = findAccessList(state.devices.R1, 'ACCES-PORTAIL');
+      const entries = acl?.entries ?? [];
+      const denyIndex = entries.findIndex((entry) => entry.action === 'deny' && entry.source.ip === '192.168.30.66');
+      const anyIndex = entries.findIndex(
+        (entry) => entry.action === 'permit' && entry.protocol === 'ip' && entry.source.kind === 'any' && entry.dest?.kind === 'any',
+      );
+      return anyIndex >= 0 && (denyIndex < 0 || anyIndex > denyIndex);
+    }),
+    objective('acl-appliquee', "ACCES-PORTAIL reste appliquée en sortie sur Gi0/1.", (state) => getIface(state, 'R1', 'Gi0/1')?.aclOut?.toLowerCase() === 'acces-portail'),
+    objective('eleve-portail', 'PC-ELEVE joint SRV-PORTAIL.', (state) => pingWorks(state, 'PC-ELEVE', '172.16.10.10')),
+    objective('admin-portail', 'PC-ADMIN joint toujours SRV-PORTAIL.', (state) => pingWorks(state, 'PC-ADMIN', '172.16.10.10')),
+    objective('pie-bloque', 'PC-PIE reste bloqué vers SRV-PORTAIL par l’ACL.', (state) => {
+      const result = testPing(state, 'PC-PIE', '172.16.10.10');
+      return !result.ok && result.reasonCode === 'acl';
+    }),
+  ],
+  hints: [
+    "Sur R1 : enable, puis show access-lists. L'ACL ACCES-PORTAIL contient seulement deux entrées : permit pour 192.168.30.5 et deny pour 192.168.30.66.",
+    "Toute ACL se termine par un refus implicite : comme rien n'autorise le reste, PC-ELEVE est refusé lui aussi.",
+    "Entrez dans l'ACL : configure terminal, ip access-list extended ACCES-PORTAIL, puis ajoutez permit ip any any. Terminez par end.",
+    "Vérifiez avec show access-lists, puis testez ping 172.16.10.10 depuis PC-ELEVE, PC-ADMIN et PC-PIE.",
+  ],
+  solution: [
+    {
+      device: 'R1',
+      commands: [
+        'enable',
+        'show access-lists',
+        'configure terminal',
+        'ip access-list extended ACCES-PORTAIL',
+        'permit ip any any',
+        'end',
+        'show access-lists',
+      ],
+    },
+    {
+      device: 'PC-ELEVE',
+      commands: ['ping 172.16.10.10'],
+    },
+    {
+      device: 'PC-PIE',
+      commands: ['ping 172.16.10.10'],
+    },
+  ],
+  addresses: [
+    address('PC-ADMIN', 'Fa0', '192.168.30.5/24', 'Administration'),
+    address('PC-ELEVE', 'Fa0', '192.168.30.20/24', 'Élèves'),
+    address('PC-PIE', 'Fa0', '192.168.30.66/24', 'Poste à bloquer'),
+    address('R1', 'Gi0/0', '192.168.30.1/24', 'Passerelle LAN ÉLÈVES'),
+    address('R1', 'Gi0/1', '172.16.10.1/24', 'Passerelle LAN PORTAIL'),
+    address('SRV-PORTAIL', 'Fa0', '172.16.10.10/24', 'Serveur du portail'),
+  ],
+  defaultDeviceId: 'R1',
+  viewBox: '0 0 780 300',
+  nextTicketId: 'inc-1102-route-defaut',
+};
+
+/* -------------------------------------------------------------------------- */
+/*  INC-1102 — Le nouveau site n'a plus Internet                              */
+/* -------------------------------------------------------------------------- */
+
+const ticketBranchInternet: Ticket = {
+  id: 'inc-1102-route-defaut',
+  number: 'INC-1102',
+  order: 9,
+  title: "Le nouveau site n'a plus Internet",
+  tagline: 'Le routeur de l’annexe connaît son LAN, mais pas la route de sortie.',
+  description:
+    "La nouvelle annexe de la mairie vient d'être raccordée au siège par une liaison WAN dédiée. Les postes de l'annexe joignent le routeur local et le siège, mais impossible d'atteindre le portail hébergé chez le fournisseur (203.0.113.10). Le routeur du siège est prêt et connaît déjà le retour vers l'annexe ; le routeur de l'annexe, lui, n'a jamais reçu de route par défaut.",
+  priority: 'Haute',
+  category: 'Routage / Accès Internet',
+  company: 'Mairie de Saint-Rémy',
+  service: 'Annexe · Service urbanisme',
+  requester: 'Paul Ferrand — Responsable des services techniques',
+  impact: "Les demandes de permis ne peuvent plus être déposées en ligne depuis l'annexe.",
+  difficulty: 'Intermédiaire',
+  duration: '15 min',
+  topics: ['Dépannage', 'Route par défaut', 'Routage statique'],
+  initial: buildNetwork(
+    [
+      makeRouter(
+        'R1',
+        400,
+        150,
+        [
+          { name: 'Gi0/0', ip: '203.0.113.1', mask: '255.255.255.0', description: 'LAN fournisseur' },
+          { name: 'Gi0/1', ip: '10.20.0.1', mask: '255.255.255.252', description: 'WAN vers annexe' },
+        ],
+        [{ network: '192.168.50.0', mask: '255.255.255.0', nextHop: '10.20.0.2' }],
+      ),
+      makeRouter('R2', 220, 150, [
+        { name: 'Gi0/0', ip: '192.168.50.1', mask: '255.255.255.0', description: 'LAN annexe' },
+        { name: 'Gi0/1', ip: '10.20.0.2', mask: '255.255.255.252', description: 'WAN vers siège' },
+      ]),
+      host('PC-ANNEXE', 'PC-ANNEXE', 70, 150, '192.168.50.10', '192.168.50.1'),
+      host('SRV-PORTAIL', 'SRV-PORTAIL', 66, 280, '203.0.113.10', '203.0.113.1', 'server'),
+    ],
+    [
+      ['PC-ANNEXE', 'Fa0', 'R2', 'Gi0/0'],
+      ['R2', 'Gi0/1', 'R1', 'Gi0/1'],
+      ['R1', 'Gi0/0', 'SRV-PORTAIL', 'Fa0'],
+    ],
+  ),
+  objectives: [
+    objective('route-defaut', 'R2 possède une route par défaut vers 10.20.0.1.', (state) =>
+      Boolean(
+        state.devices.R2?.routes?.some((route) => route.network === '0.0.0.0' && route.mask === '0.0.0.0' && route.nextHop === '10.20.0.1'),
+      ),
+    ),
+    objective('annexe-portail', 'PC-ANNEXE joint SRV-PORTAIL (203.0.113.10).', (state) => pingWorks(state, 'PC-ANNEXE', '203.0.113.10')),
+    objective('portail-annexe', 'SRV-PORTAIL joint PC-ANNEXE (192.168.50.10).', (state) => pingWorks(state, 'SRV-PORTAIL', '192.168.50.10')),
+    objective('wan-intact', 'Le WAN de R2 (Gi0/1, 10.20.0.2/30) reste actif.', (state) => {
+      const iface = getIface(state, 'R2', 'Gi0/1');
+      return Boolean(iface && !iface.shutdown && iface.ip === '10.20.0.2' && iface.mask === '255.255.255.252');
+    }),
+    objective('retour-intact', 'R1 garde sa route de retour vers 192.168.50.0/24.', (state) =>
+      Boolean(
+        state.devices.R1?.routes?.some((route) => route.network === '192.168.50.0' && route.mask === '255.255.255.0' && route.nextHop === '10.20.0.2'),
+      ),
+    ),
+  ],
+  hints: [
+    "Sur R2 : enable, show ip route. Seul le réseau 192.168.50.0/24 apparaît en C (connecté) : aucune route ne mène vers Internet.",
+    "Vérifiez aussi show ip interface brief : le WAN Gi0/1 (10.20.0.2/30) est bien actif. Le problème est uniquement la route.",
+    "Ajoutez la route par défaut : configure terminal, ip route 0.0.0.0 0.0.0.0 10.20.0.1, puis end.",
+    "Vérifiez avec show ip route (une route S* 0.0.0.0/0 doit apparaître), puis testez ping 203.0.113.10 depuis PC-ANNEXE et ping 192.168.50.10 depuis SRV-PORTAIL.",
+  ],
+  solution: [
+    {
+      device: 'R2',
+      commands: [
+        'enable',
+        'show ip route',
+        'configure terminal',
+        'ip route 0.0.0.0 0.0.0.0 10.20.0.1',
+        'end',
+        'show ip route',
+      ],
+    },
+    {
+      device: 'PC-ANNEXE',
+      commands: ['ping 203.0.113.10'],
+    },
+    {
+      device: 'SRV-PORTAIL',
+      commands: ['ping 192.168.50.10'],
+    },
+  ],
+  addresses: [
+    address('PC-ANNEXE', 'Fa0', '192.168.50.10/24', 'Passerelle 192.168.50.1'),
+    address('R2', 'Gi0/0', '192.168.50.1/24', 'LAN annexe'),
+    address('R2', 'Gi0/1', '10.20.0.2/30', 'WAN vers siège'),
+    address('R1', 'Gi0/1', '10.20.0.1/30', 'WAN vers annexe'),
+    address('R1', 'Gi0/0', '203.0.113.1/24', 'LAN fournisseur'),
+    address('SRV-PORTAIL', 'Fa0', '203.0.113.10/24', 'Passerelle 203.0.113.1'),
+  ],
+  defaultDeviceId: 'R2',
+  viewBox: '0 0 720 360',
+  nextTicketId: 'inc-1108-err-disabled',
+};
+
+/* -------------------------------------------------------------------------- */
+/*  INC-1108 — Le poste de direction est bloqué après son remplacement       */
+/* -------------------------------------------------------------------------- */
+
+const ticketErrDisabled: Ticket = {
+  id: 'inc-1108-err-disabled',
+  number: 'INC-1108',
+  order: 10,
+  title: 'Le poste de la direction est bloqué depuis son remplacement',
+  tagline: "Le port-security a appris l'ancienne MAC et coupé le port.",
+  description:
+    "Le poste de la direction a été remplacé hier soir par un modèle neuf. Ce matin, impossible d'accéder au serveur de direction ni d'imprimer. Le port Fa0/1 du commutateur SW1 affiche un état étrange dans show interfaces status. La protection des ports est active sur ce port : elle a été configurée pour l'ancien poste.",
+  priority: 'Haute',
+  category: 'Sécurité / Port-security',
+  company: 'École Sainte-Claire',
+  service: 'Direction',
+  requester: 'Hélène Dubreuil — Directrice',
+  impact: "La direction ne peut plus accéder au serveur administratif ni à la comptabilité.",
+  difficulty: 'Intermédiaire',
+  duration: '15 min',
+  topics: ['Dépannage', 'Port-security', 'err-disabled'],
+  initial: buildNetwork(
+    [
+      makeSwitch(
+        'SW1',
+        330,
+        150,
+        [
+          { id: 1, name: 'default' },
+          { id: 20, name: 'DIRECTION' },
+        ],
+        [
+          {
+            name: 'Fa0/1',
+            mode: 'access',
+            accessVlan: 20,
+            description: 'Poste direction (remplacé)',
+            errDisabled: true,
+            portSecurity: {
+              enabled: true,
+              max: 1,
+              violation: 'shutdown',
+              sticky: true,
+              macs: ['0000.1111.2222'],
+              violations: 1,
+            },
+          },
+          { name: 'Fa0/2', mode: 'access', accessVlan: 20, description: 'Serveur direction' },
+        ],
+      ),
+      host('PC-DIRECTION', 'PC-DIRECTION', 88, 150, '192.168.20.10'),
+      host('SRV-DIRECTION', 'SRV-DIRECTION', 600, 150, '192.168.20.20', undefined, 'server'),
+    ],
+    [
+      ['PC-DIRECTION', 'Fa0', 'SW1', 'Fa0/1'],
+      ['SRV-DIRECTION', 'Fa0', 'SW1', 'Fa0/2'],
+    ],
+  ),
+  objectives: [
+    objective('port-up', 'Fa0/1 de SW1 est de nouveau actif (ni shutdown, ni err-disabled).', (state) => portUp(state, 'SW1', 'Fa0/1')),
+    objective('port-security-garde', 'Le port-security reste actif sur Fa0/1 (maximum 1, violation shutdown).', (state) => {
+      const ps = getIface(state, 'SW1', 'Fa0/1')?.portSecurity;
+      return Boolean(ps?.enabled && ps.max === 1 && ps.violation === 'shutdown');
+    }),
+    objective('mac-apprise', 'Le port a appris une seule MAC (celle du nouveau poste).', (state) => {
+      const ps = getIface(state, 'SW1', 'Fa0/1')?.portSecurity;
+      return Boolean(ps && ps.macs.length === 1 && ps.macs[0] !== '0000.1111.2222');
+    }),
+    objective('poste-serveur', 'PC-DIRECTION joint SRV-DIRECTION (192.168.20.20).', (state) => pingWorks(state, 'PC-DIRECTION', '192.168.20.20')),
+    objective('serveur-poste', 'SRV-DIRECTION joint PC-DIRECTION (192.168.20.10).', (state) => pingWorks(state, 'SRV-DIRECTION', '192.168.20.10')),
+  ],
+  hints: [
+    "Sur SW1 : enable, puis show interfaces status (Fa0/1 est « err-disabled ») et show port-security interface fa0/1.",
+    "Le port a appris l'ancienne MAC 0000.1111.2222 du poste remplacé. La violation « shutdown » a coupé le port : il faut effacer la MAC sticky.",
+    "En mode privilégié : clear port-security sticky interface fa0/1. Puis configure terminal, interface fa0/1, shutdown, no shutdown, end.",
+    "Vérifiez avec show port-security interface fa0/1 (une nouvelle MAC, Secure-up), puis ping 192.168.20.20 depuis PC-DIRECTION et ping 192.168.20.10 depuis SRV-DIRECTION.",
+  ],
+  solution: [
+    {
+      device: 'SW1',
+      commands: [
+        'enable',
+        'show interfaces status',
+        'show port-security interface fa0/1',
+        'clear port-security sticky interface fa0/1',
+        'configure terminal',
+        'interface fa0/1',
+        'shutdown',
+        'no shutdown',
+        'end',
+        'show port-security interface fa0/1',
+      ],
+    },
+    {
+      device: 'PC-DIRECTION',
+      commands: ['ping 192.168.20.20'],
+    },
+    {
+      device: 'SRV-DIRECTION',
+      commands: ['ping 192.168.20.10'],
+    },
+  ],
+  addresses: [
+    address('PC-DIRECTION', 'Fa0', '192.168.20.10/24', 'VLAN 20 — DIRECTION'),
+    address('SRV-DIRECTION', 'Fa0', '192.168.20.20/24', 'VLAN 20 — DIRECTION'),
+    address('SW1', 'Fa0/1', '—', 'Port-security : ancienne MAC sticky à effacer'),
+  ],
+  defaultDeviceId: 'SW1',
+  viewBox: '0 0 720 300',
+};
+
 export const tickets: Ticket[] = [
   ticketMeetingRoom,
   ticketTrunkVlan,
@@ -687,6 +1145,10 @@ export const tickets: Ticket[] = [
   ticketAclErp,
   ticketReturnRoute,
   ticketMask,
+  ticketPrinterVlan,
+  ticketAclStudents,
+  ticketBranchInternet,
+  ticketErrDisabled,
 ];
 
 export function getTicketById(id: string | undefined): Ticket | undefined {

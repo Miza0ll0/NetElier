@@ -74,7 +74,7 @@ Points clés :
 
 - Quatre écoles : Réseau & CCNA, Linux & Administration, Cybersécurité, Dépannage entreprise.
 - Chaque école affiche son niveau, son nombre de leçons, sa durée totale, sa barre de progression et la liste ordonnée des leçons.
-- Une leçon contient : objectif, actions à faire maintenant (lab, salle, ticket ou entraînement, avec indication « déjà validé »), « À retenir », commandes de la leçon, astuce, bouton « Marquer la leçon comme terminée », lien vers la leçon suivante.
+- Une leçon contient : objectif, actions à faire maintenant (lab, salle, ticket, entraînement ou défi du constructeur, avec indication « déjà validé »), « À retenir », commandes de la leçon, astuce, bouton « Marquer la leçon comme terminée », lien vers la leçon suivante.
 - La validation d'une leçon est enregistrée dans `progress.lessons`.
 
 ### 2.4 Laboratoires (`Labs.tsx`, `LabWorkspace.tsx`)
@@ -92,14 +92,14 @@ Points clés :
 
 ### 2.5 Dépannage d'entreprise (`Repairs.tsx`, `RepairWorkspace.tsx`)
 
-- 6 tickets d'incident : INC-1042, INC-1057, INC-1063, INC-1071, INC-1078, INC-1084.
+- 10 tickets d'incident : INC-1042, INC-1057, INC-1063, INC-1071, INC-1078, INC-1084, INC-1091 (imprimante dans le mauvais VLAN), INC-1095 (refus implicite d'ACL), INC-1102 (route par défaut manquante), INC-1108 (port en err-disabled après remplacement du poste).
 - Chaque ticket possède : priorité (Critique, Haute, Moyenne), catégorie, entreprise, service demandeur, impact métier, difficulté, durée estimée, topologie initiale en panne, objectifs, indices, solution.
 - Même espace de travail que les labs ; la résolution complète est enregistrée dans `progress.tickets`.
 - Un bouton mène au ticket suivant.
 
 ### 2.6 Cybersécurité (`CyberHome.tsx`, `CyberRoom.tsx`)
 
-- 4 salles : Reconnaissance, Clé exposée, Portail vulnérable, Analyse d'incident.
+- 8 salles : Reconnaissance, Clé exposée, Portail vulnérable, Analyse d'incident, Le livre d'or piégé (XSS stocké), Le compte oublié (compte UID 0 et sudoers), Le mail qui a tout déclenché (phishing), Alerte rançongiciel (réponse à incident).
 - Chaque salle contient : un brief, un objectif, une difficulté, une durée, des points, une ou plusieurs machines simulées (système de fichiers virtuel, adresses réseau, ports en écoute, processus), des commandes rapides et une liste d'étapes.
 - Les étapes (`CyberTask`) sont de trois types : réponse courte (`text`), flag (`flag`) ou QCM (`choice`). Chaque étape a un indice et une explication affichée une fois validée.
 - La console (`CyberConsole`) exécute les commandes sur la machine courante ; les étapes validées sont stockées dans `progress.cyberTasks[roomId]`. Quand toutes les étapes sont validées, la salle est enregistrée dans `progress.cyberRooms` et les points sont comptés.
@@ -126,7 +126,7 @@ Points clés :
 ### 2.10 Entraînement (`Training.tsx`, `SubnetTrainer.tsx`, `CliQuiz.tsx`)
 
 - **Sous-réseaux** : questions générées à l'infini (IP + préfixe), réponse sur le réseau, la diffusion, la plage utilisable ou le nombre d'hôtes, correction détaillée, série en cours. Statistiques enregistrées : `subnetCorrect`, `subnetAnswered`, `subnetBestStreak`.
-- **Quiz CLI** : 8 questions tirées au hasard dans la banque, options mélangées, explication pour chaque bonne réponse. Statistiques : `quizBest`, `quizTotal`, `quizAttempts`.
+- **Quiz CLI** : 8 questions tirées parmi 48, options mélangées, explication pour chaque bonne réponse. Les identifiants des questions déjà vues sont conservés dans `localStorage` (`netelier:quiz:seen:v1`, 24 dernières) et exclus du tirage suivant : un nouveau quiz ne rejoue pas le précédent. Statistiques : `quizBest`, `quizTotal`, `quizAttempts`.
 
 ### 2.11 Administration (`Admin.tsx`)
 
@@ -140,9 +140,29 @@ Points clés :
 ### 2.12 Navigation (`Layout.tsx`)
 
 - Barre latérale sur ordinateur, tiroir coulissant sur mobile.
-- Entrées : Accueil, Cours & labs, Laboratoires, Linux, Cybersécurité, Dépannage, Parcours, Simulateur libre, Entraînement, plus **Utilisateurs** pour un admin.
+- Entrées : Accueil, Cours & labs, Laboratoires, Linux, Cybersécurité, Dépannage, Parcours, Simulateur libre, Constructeur réseau, Entraînement, Rangs & défis, plus **Utilisateurs** pour un admin.
 - Fil d'Ariane dans la barre du haut, nom de l'utilisateur, compteur de labs terminés, bouton de déconnexion.
 - Barre de progression des labs en bas de la barre latérale.
+
+### 2.13 Constructeur réseau (`Builder.tsx`, `src/data/builder.ts`)
+
+- Page `/constructeur`, accessible à tous les comptes connectés. Simulateur libre façon Packet Tracer : ajouter des équipements, les câbler, les configurer et tester.
+- **Deux onglets** : *Construction libre* (aucun objectif) et *Défis réseau* (3 scénarios à construire de zéro).
+- **Ajout d'équipements** : boutons Poste, Serveur, Commutateur, Routeur. Les identifiants sont automatiques par type (`R1`, `R2`…, `SW1`…, `PC1`…, `SRV1`…). Un poste naît avec `Fa0`, un commutateur avec `Fa0/1` à `Fa0/8` + `Gi0/1`, `Gi0/2` (VLAN 1), un routeur avec `Gi0/0` et `Gi0/1` éteintes.
+- **Câblage** : formulaire « Relier deux équipements » (équipement A + interface ↔ équipement B + interface) ; un port ne porte qu'un câble. La liste des liens permet de couper un câble ; supprimer un équipement retire ses liens.
+- **Adressage des postes** : panneau latéral (nom affiché, adresse IP, masque, passerelle). Les routeurs et commutateurs se configurent dans le terminal Cisco habituel (`enable`, `configure terminal`, `ip address`, `no shutdown`, `vlan`, `switchport access vlan`, `ip route`…).
+- **Défis** (`builderScenarios`) :
+  - `ecole` — Réseau d'école : R1, SW1, PC1, PC2 ; VLAN 10 ADMIN (192.168.10.0/24) et VLAN 20 ELEVES (192.168.20.0/24) ; inter-VLAN via R1.
+  - `pme` — PME, deux services isolés : SW1, PC1, PC2 en VLAN 10 BUREAU (192.168.10.0/24), SRV1 en VLAN 20 SERVEURS (192.168.20.0/24) ; PC1 joint PC2 mais pas SRV1.
+  - `agence` — Agence multi-sites : R1, R2, PC1, PC2 ; WAN 10.0.0.0/30 ; routes statiques dans les deux sens ; ping de bout en bout.
+- Chaque défi affiche son plan d'adressage, ses étapes, ses objectifs vérifiés en direct et une barre de progression. Quand tous les objectifs sont validés, le défi est enregistré dans `progress.builders`.
+- **Sauvegarde locale** : état réseau, sessions terminal, équipement actif et défi courant dans `netelier:builder:v1`. Bouton **Tout effacer** pour repartir d'un réseau vide. Un lien `/constructeur?scenario=<id>` ouvre directement un défi.
+
+### 2.14 Rangs et défis hebdomadaires (`Ranks.tsx`, `src/data/ranks.ts`)
+
+- Page `/rangs` : rang actuel, XP totale, barre de progression vers le rang suivant, échelle des 8 rangs (Novice 0 XP, Stagiaire 80, Technicien réseau 250, Administrateur réseau 600, Ingénieur réseau 1100, Architecte réseau 1800, Analyste SOC 2600, Expert Netelier 3600), détail de l'XP par activité.
+- **Calcul de l'XP** (`computeXp`) : leçon terminée 10 XP, lab 40 XP, ticket 40 XP, salle cyber = points de la salle (100 à 300), salle Linux 40 XP, défi du constructeur 60 XP, meilleur score du quiz × 10 XP, bonne réponse en sous-réseaux × 2 XP.
+- **Défis de la semaine** (`getWeeklyChallenges`) : 6 défis déterminés par la semaine ISO (année + numéro de semaine) : un lab, un ticket, une salle cyber, une leçon tirés des catalogues, plus « 7/8 au quiz CLI » et « 10 calculs de sous-réseaux réussis ». La sélection change chaque lundi ; un défi est validé si l'activité correspondante est déjà dans la progression.
 
 ---
 
@@ -264,18 +284,20 @@ Tout le contenu est dans `src/data/` et est typé par `src/types.ts` et les inte
 
 | Fichier | Contenu |
 |---|---|
-| `courses.ts` | 4 écoles (`courseTracks`), 28 leçons (`allLessons`), fonctions `getTrackById`, `getLessonById`, `totalLessons` |
+| `courses.ts` | 4 écoles (`courseTracks`), 38 leçons (`allLessons`), fonctions `getTrackById`, `getLessonById`, `totalLessons` |
 | `labs.ts` | 5 labs VLAN/trunk/routage/dépannage, assemblage `labs`, `getLabById`, état initial du bac à sable (`sandboxInitial`, `SANDBOX_VIEWBOX`, `SANDBOX_ADDRESSES`) |
 | `starterLabs.ts` | 3 labs de départ : bienvenue sur le CLI, adresser un routeur, port coupé |
 | `moreLabs.ts` | 8 labs : mise en service, port security, ACL standard, ACL étendue, route par défaut, trunk, masque, capstone |
-| `tickets.ts` | 6 tickets d'entreprise et `getTicketById` |
-| `cyber.ts` | 4 salles cybersécurité, `getCyberRoomById`, `totalCyberPoints` |
+| `tickets.ts` | 10 tickets d'entreprise et `getTicketById` |
+| `cyber.ts` | 8 salles cybersécurité, `getCyberRoomById`, `totalCyberPoints` |
 | `linuxRooms.ts` | 4 salles Linux |
 | `rooms.ts` | Regroupe cyber et Linux : `getAnyRoomById`, `roomBasePath` (renvoie `/linux` ou `/cybersecurite`) |
-| `quiz.ts` | Banque de questions du quiz CLI, `createQuizSession(count = 8)` (tirage aléatoire, options mélangées) |
+| `quiz.ts` | Banque de 48 questions du quiz CLI, `createQuizSession(count = 8, excludeIds = [])` (tirage aléatoire sans les questions exclues, options mélangées) |
 | `builders.ts` | Aides de construction des topologies : `buildNetwork`, `host`, `makeSwitch`, `makeRouter`, `objective`, `getIface`, `isAccessInVlan`, `hasNamedVlan`, `isTrunk`, `trunkAllowsExactly`, `trunkCarriesVlan`, `address` |
+| `builder.ts` | Constructeur réseau : `addBuilderDevice`, `removeBuilderDevice`, `connectBuilderDevices`, `disconnectBuilderIface`, `builderLinks`, `builderScenarios`, `getBuilderScenario`, `BUILDER_VIEWBOX`, `BUILDER_STORAGE_KEY` |
+| `ranks.ts` | Rangs et défis : `ranks`, `computeXp`, `getWeekInfo`, `getWeeklyChallenges` |
 
-Total : **28 leçons**, **16 labs**, **6 tickets**, **8 salles** (4 cyber + 4 Linux), **2 ateliers d'entraînement**, **1 simulateur libre**.
+Total : **38 leçons**, **16 labs**, **10 tickets**, **12 salles** (8 cyber + 4 Linux), **2 ateliers d'entraînement**, **1 simulateur libre**, **1 constructeur réseau** (3 défis), **8 rangs**, **6 défis hebdomadaires**.
 
 ---
 
@@ -354,6 +376,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   "labs": { "isolation-vlan": "2026-12-21T08:00:00.000Z" },
   "tickets": { "inc-1042-poste-muet": "…" },
   "lessons": { "reseau-decouvrir": "…" },
+  "builders": { "ecole": "…" },
   "cyberRooms": { "reconnaissance": "…" },
   "cyberTasks": { "reconnaissance": ["recon-hosts", "recon-flag"] },
   "quizBest": 7,
@@ -378,7 +401,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   4. état `saved`, ou `error` si le serveur ne répond pas (le cache local reste alors la référence).
 - **À chaque modification** : écriture immédiate dans le cache local, puis envoi `PUT /api/progress` 1,2 s après la dernière modification. Le statut affiché passe par `loading`, `saving`, `saved`, `error`.
 - **Synchroniser maintenant** (`syncNow`) : relit le serveur, refusionne, renvoie l'état fusionné et met à jour les statuts.
-- Fonctions exposées par `useProgress()` : `isLabDone`, `markLabComplete`, `isTicketDone`, `markTicketComplete`, `isCyberTaskDone`, `completeCyberTask`, `isCyberRoomDone`, `markCyberRoomComplete`, `recordQuiz`, `recordSubnetAnswer`, `isLessonDone`, `markLessonDone`, `saveStatus`, `saveError`, `syncNow`.
+- Fonctions exposées par `useProgress()` : `isLabDone`, `markLabComplete`, `isTicketDone`, `markTicketComplete`, `isCyberTaskDone`, `completeCyberTask`, `isCyberRoomDone`, `markCyberRoomComplete`, `recordQuiz`, `recordSubnetAnswer`, `isLessonDone`, `markLessonDone`, `isBuilderDone`, `markBuilderDone`, `saveStatus`, `saveError`, `syncNow`.
 - Les états de travail des labs (configurations en cours, sessions terminal) sont sauvegardés séparément, par navigateur, dans `netelier:workbench:v5:<clé>` ; ils ne sont pas liés au compte.
 
 ---
@@ -427,6 +450,8 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `src/pages/CyberHome.tsx`, `LinuxHome.tsx`, `CyberRoom.tsx` | Salles cyber, salles Linux et salle générique. |
 | `src/pages/Paths.tsx` | Parcours conseillé et carte de compte. |
 | `src/pages/Sandbox.tsx` | Simulateur libre. |
+| `src/pages/Builder.tsx` | Constructeur réseau (libre + défis à construire de zéro). |
+| `src/pages/Ranks.tsx` | Rangs, XP et défis de la semaine. |
 | `src/pages/Training.tsx` | Page d'entraînement (sous-réseaux ou quiz CLI). |
 | `src/pages/Admin.tsx` | Liste des utilisateurs et de leur progression (admin). |
 
@@ -451,6 +476,8 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `/linux/:roomId` | Salle Linux | Connecté |
 | `/parcours` | Parcours conseillé | Connecté |
 | `/simulateur` | Simulateur libre | Connecté |
+| `/constructeur` | Constructeur réseau (option `?scenario=ecole\|pme\|agence`) | Connecté |
+| `/rangs` | Rangs et défis de la semaine | Connecté |
 | `/entrainement/sous-reseaux` | Atelier sous-réseaux | Connecté |
 | `/entrainement/quiz-cli` | Quiz CLI | Connecté |
 | `/admin` | Utilisateurs | Admin uniquement |

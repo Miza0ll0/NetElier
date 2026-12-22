@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Boxes,
+  Cable,
   ChevronRight,
   CircleCheckBig,
   Dumbbell,
@@ -14,6 +15,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  Trophy,
   UserRound,
   Users,
   Wrench,
@@ -45,7 +47,9 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/depannage', label: 'Dépannage', icon: Wrench },
   { to: '/parcours', label: 'Parcours', icon: RouteIcon },
   { to: '/simulateur', label: 'Simulateur libre', icon: Boxes },
+  { to: '/constructeur', label: 'Constructeur réseau', icon: Cable },
   { to: '/entrainement/sous-reseaux', label: 'Entraînement', icon: Dumbbell, match: '/entrainement' },
+  { to: '/rangs', label: 'Rangs & défis', icon: Trophy },
 ];
 
 const ADMIN_NAV: NavItem = { to: '/admin', label: 'Utilisateurs', icon: Users };
@@ -83,8 +87,10 @@ function getCrumbs(pathname: string): string[] {
     return ['Cours & labs', found?.lesson.title ?? 'Leçon introuvable'];
   }
   if (pathname === '/parcours') return ['Parcours'];
-  if (pathname === '/admin') return ['Administration', 'Utilisateurs']; 
+  if (pathname === '/admin') return ['Administration', 'Utilisateurs'];
   if (pathname === '/simulateur') return ['Simulateur libre'];
+  if (pathname === '/constructeur') return ['Constructeur réseau'];
+  if (pathname === '/rangs') return ['Rangs & défis'];
   if (pathname.startsWith('/entrainement')) {
     return ['Entraînement', pathname.includes('quiz') ? 'Quiz CLI' : 'Sous-réseaux'];
   }

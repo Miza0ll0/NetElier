@@ -4,7 +4,7 @@
 
 <h1 align="center">Netelier — l'atelier réseau gratuit, dans le navigateur</h1>
 
-Netelier est une école en ligne **gratuite** pour apprendre le réseau, Linux, la cybersécurité et le dépannage d'entreprise. Tout se passe dans un onglet : un vrai terminal Cisco simulé, une topologie qui réagit aux pings, des cours courts suivis d'un lab, des salles Linux et cybersécurité, des tickets d'incident et des entraînements illimités.
+Netelier est une école en ligne **gratuite** pour apprendre le réseau, Linux, la cybersécurité et le dépannage d'entreprise. Tout se passe dans un onglet : un vrai terminal Cisco simulé, une topologie qui réagit aux pings, des cours courts suivis d'un lab, des salles Linux et cybersécurité, des tickets d'incident, un constructeur réseau façon Packet Tracer, des rangs, des défis hebdomadaires et des entraînements illimités.
 
 Chaque personne crée un compte pour conserver sa progression (labs, leçons, tickets, salles, scores) dans une base de données. Un administrateur voit la liste des comptes inscrits et leur avancement.
 
@@ -30,24 +30,26 @@ Pour utiliser les comptes et la progression, ouvrez le site déployé sur Netlif
 
 ## Ce que contient le site
 
-### Quatre écoles, 28 leçons, un lab après chaque leçon
+### Quatre écoles, 38 leçons, un lab après chaque leçon
 
 | École | Leçons | Thèmes |
 |---|---|---|
-| Réseau & CCNA | 10 | Découverte, câbles, IP, sous-réseaux, VLAN, trunk, routage, port security, ACL, dépannage |
+| Réseau & CCNA | 12 | Découverte, câbles, IP, sous-réseaux, VLAN, trunk, routage, port security, ACL, dépannage, plan d'adressage, construire un réseau de zéro |
 | Linux & Administration | 6 | Terminal, recherche, permissions, services, journaux, administration |
-| Cybersécurité | 7 | Cadre légal, reconnaissance, web, secrets, SOC, défense, parcours |
-| Dépannage entreprise | 5 | Méthode, couche 2, sécurité, routage, entreprise |
+| Cybersécurité | 11 | Cadre légal, reconnaissance, web, secrets, SOC, XSS, privilèges Linux, phishing, rançongiciel, défense, parcours |
+| Dépannage entreprise | 9 | Méthode, couche 2, sécurité, routage, VLAN après déménagement, refus implicite d'ACL, route par défaut, port en err-disabled, entreprise |
 
 Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticket ou entraînement), points clés, commandes utiles, astuce, puis bouton « Marquer la leçon comme terminée ».
 
 ### Pratique
 
 - **16 laboratoires réseau guidés** : CLI Cisco simulé, topologie cliquable, objectifs à valider, indices, commandes de solution. VLAN, trunks 802.1Q, routage statique, route de retour, port security, ACL standard et étendue, route par défaut, mise en service, capstone.
-- **6 tickets de dépannage d'entreprise** : un incident réaliste avec priorité, entreprise, service, impact ; on diagnostique et on répare dans le terminal.
-- **4 salles Cybersécurité** : reconnaissance, clé exposée, portail vulnérable, analyse d'incident. Console Linux simulée, étapes à valider (réponse courte, flag ou QCM), indices, points.
+- **10 tickets de dépannage d'entreprise** : un incident réaliste avec priorité, entreprise, service, impact ; on diagnostique et on répare dans le terminal. Derniers ajouts : imprimante dans le mauvais VLAN, ACL qui oublie son `permit ip any any`, route par défaut manquante, port en err-disabled après un changement de poste.
+- **8 salles Cybersécurité** : reconnaissance, clé exposée, portail vulnérable, analyse d'incident, livre d'or piégé (XSS), compte UID 0 oublié, mail de phishing, alerte rançongiciel. Console Linux simulée, étapes à valider (réponse courte, flag ou QCM), indices, points.
 - **4 salles Linux** : navigation, recherche (grep, pipes), permissions, services (ip, ss, ps).
-- **2 ateliers d'entraînement illimité** : sous-réseaux (réseau, diffusion, plage utilisable) et quiz CLI à choix multiples.
+- **2 ateliers d'entraînement illimité** : sous-réseaux (réseau, diffusion, plage utilisable) et quiz CLI à choix multiples. Le quiz tire 8 questions parmi 48 et évite de reprendre celles des derniers quiz.
+- **Constructeur réseau façon Packet Tracer** (`/constructeur`) : ajoutez postes, serveurs, commutateurs et routeurs, câblez-les, adressez les postes, configurez routeurs et VLAN dans le terminal, testez au ping. Trois défis à construire de zéro : réseau d'école (deux VLAN + routeur), PME (deux services isolés), agence multi-sites (deux routeurs, WAN /30, routes statiques).
+- **Rangs & défis hebdomadaires** (`/rangs`) : 8 rangs (Novice à Expert Netelier) calculés à partir de l'XP gagnée dans toutes les activités, et 6 défis qui changent chaque semaine (un lab, un ticket, une salle cyber, une leçon, le quiz, les sous-réseaux).
 - **Simulateur libre** : un réseau d'entreprise complet déjà fonctionnel (3 postes, 1 commutateur, 2 routeurs) à modifier sans consigne.
 - **Parcours conseillé** : feuille de route en 8 étapes avec compteurs de progression.
 
@@ -160,6 +162,8 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 | `/linux` et `/linux/:roomId` | Salles Linux |
 | `/parcours` | Parcours conseillé |
 | `/simulateur` | Simulateur libre |
+| `/constructeur` | Constructeur réseau (libre + 3 défis) |
+| `/rangs` | Rangs, XP et défis de la semaine |
 | `/entrainement/sous-reseaux` | Atelier sous-réseaux |
 | `/entrainement/quiz-cli` | Quiz CLI |
 | `/admin` | Utilisateurs (administrateur seulement) |

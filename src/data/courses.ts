@@ -1,6 +1,6 @@
 export type CourseTrackId = 'reseau' | 'linux' | 'cyber' | 'depannage';
 
-export type CourseActionKind = 'lab' | 'room' | 'ticket' | 'training';
+export type CourseActionKind = 'lab' | 'room' | 'ticket' | 'training' | 'builder';
 
 export interface CourseAction {
   kind: CourseActionKind;
@@ -260,6 +260,52 @@ const trackReseau: CourseTrack = {
         { kind: 'lab', to: '/laboratoires/depannage-masque', label: 'Lab : le masque qui coupe le LAN' },
       ],
     },
+    {
+      id: 'reseau-plan-adressage',
+      title: "Préparer le plan d'adressage d'un réseau",
+      duration: '8 min',
+      goal: "Découper une plage d'adresses entre les services et les liens d'un réseau d'entreprise.",
+      keyPoints: [
+        "Commencez par la liste des besoins : nombre de postes par service, serveurs, liens entre sites, Wi-Fi.",
+        "Réservez les tailles utiles : /24 pour un service de 100 postes, /26 pour 50, /30 pour un lien entre deux routeurs.",
+        "Choisissez une convention claire : .1 = passerelle du routeur, .10 à .250 = postes, les serveurs dans une plage dédiée.",
+        "Une adresse de réseau (.0) et une de diffusion (.255) ne se donnent jamais à un équipement.",
+      ],
+      commands: [
+        { cmd: '192.168.10.0/24 → 254 hôtes', desc: 'un service important (administration, élèves)' },
+        { cmd: '192.168.20.0/26 → 62 hôtes', desc: 'un service plus petit (comptabilité, invités)' },
+        { cmd: '10.0.0.0/30 → 2 hôtes', desc: 'un lien entre deux routeurs' },
+      ],
+      actions: [
+        { kind: 'builder', to: '/constructeur?scenario=ecole', label: "Défi : construire le réseau d'une école" },
+        { kind: 'builder', to: '/constructeur?scenario=agence', label: "Défi : relier une agence à deux sites" },
+        { kind: 'training', to: '/entrainement/sous-reseaux', label: 'Atelier : sous-réseaux' },
+      ],
+      tip: "Écrivez le plan dans un tableau avant de configurer : service, réseau, masque, passerelle, plage des postes. C'est le premier document d'un projet réseau.",
+    },
+    {
+      id: 'reseau-construire',
+      title: "Construire un réseau d'entreprise de zéro",
+      duration: '8 min',
+      goal: "Ajouter les équipements, les câbler, les adresser et tester le premier ping.",
+      keyPoints: [
+        "Un réseau se construit dans l'ordre : équipements, câblage, adressage des interfaces, adressage des postes, tests.",
+        "Sur un routeur, chaque interface regarde un réseau différent ; on commence par no shutdown puis ip address.",
+        "Sur un commutateur, on crée les VLAN, puis on place chaque port en mode access dans son VLAN.",
+        "Un ping qui échoue se diagnostique couche par couche : port, VLAN, adresse, passerelle, route.",
+      ],
+      commands: [
+        { cmd: 'switchport access vlan 10', desc: 'placer un port dans le VLAN 10' },
+        { cmd: 'switchport mode trunk', desc: 'transporter plusieurs VLAN entre deux équipements' },
+        { cmd: 'ip address 192.168.10.1 255.255.255.0', desc: 'adresser une interface de routeur' },
+        { cmd: 'ip route 192.168.20.0 255.255.255.0 10.0.0.2', desc: 'donner une route vers un autre réseau' },
+      ],
+      actions: [
+        { kind: 'builder', to: '/constructeur', label: 'Ouvrir le constructeur réseau (libre)' },
+        { kind: 'builder', to: '/constructeur?scenario=pme', label: 'Défi : isoler deux services dans une PME' },
+      ],
+      tip: "Le constructeur réseau est un simulateur libre : ajoutez des postes, des commutateurs et des routeurs, câblez-les, configurez-les et testez au fur et à mesure.",
+    },
   ],
 };
 
@@ -392,7 +438,7 @@ const trackLinux: CourseTrack = {
       actions: [
         { kind: 'lab', to: '/laboratoires/mise-en-service', label: 'Lab : mettre en service un équipement proprement' },
         { kind: 'ticket', to: '/depannage/inc-1063-port-security', label: 'Ticket : port bloqué par le port-security' },
-        { kind: 'ticket', to: '/depannage', label: 'Voir les 6 tickets d’entreprise' },
+        { kind: 'ticket', to: '/depannage', label: 'Voir les 10 tickets d’entreprise' },
       ],
     },
   ],
@@ -501,6 +547,84 @@ const trackCyber: CourseTrack = {
       actions: [
         { kind: 'room', to: '/cybersecurite/analyse-incident', label: 'Salle : traces dans les journaux' },
         { kind: 'room', to: '/linux/linux-recherche', label: 'Salle Linux : grep et les pipes' },
+      ],
+    },
+    {
+      id: 'cyber-xss',
+      title: 'XSS : quand le navigateur exécute le visiteur',
+      duration: '7 min',
+      goal: "Comprendre comment un contenu piégé s'exécute chez les autres visiteurs et comment l'empêcher.",
+      keyPoints: [
+        "Un XSS stocké enregistre un script dans la page (livre d'or, commentaire, profil) : chaque visiteur l'exécute.",
+        "Le script peut lire document.cookie et envoyer la session à l'attaquant s'il n'y a pas de protection.",
+        "Correction : échapper les entrées à l'affichage, filtrer le HTML autorisé et mettre HttpOnly sur les cookies.",
+      ],
+      commands: [
+        { cmd: 'curl http://10.10.0.30/livre-or', desc: 'lire la page et repérer le script injecté' },
+        { cmd: 'grep script page.html', desc: 'chercher les balises script dans un code source' },
+      ],
+      actions: [
+        { kind: 'room', to: '/cybersecurite/livre-or-xss', label: "Salle : le livre d'or piégé" },
+      ],
+    },
+    {
+      id: 'cyber-privileges',
+      title: 'Élévation de privilèges : UID 0 et sudo',
+      duration: '7 min',
+      goal: "Repérer un compte ou une règle qui donne les droits de root sans raison.",
+      keyPoints: [
+        "Sous Linux, c'est l'UID qui donne les privilèges : tout compte en UID 0 est un root, quel que soit son nom.",
+        "Une règle sudoers NOPASSWD: ALL pour un compte de service transforme une fuite de compte en prise de contrôle totale.",
+        "Audit : lister les UID 0, lire /etc/sudoers.d, vérifier les clés autorisées, puis supprimer ce qui n'est plus justifié.",
+      ],
+      commands: [
+        { cmd: "grep ':0:0:' /etc/passwd", desc: 'trouver tous les comptes UID 0' },
+        { cmd: 'ls /etc/sudoers.d', desc: 'lister les règles sudo ajoutées' },
+        { cmd: 'cat /etc/sudoers.d/maintenance', desc: 'lire une règle sudo' },
+      ],
+      actions: [
+        { kind: 'room', to: '/cybersecurite/comptes-privileges', label: 'Salle : le compte oublié' },
+        { kind: 'room', to: '/linux/linux-permissions', label: 'Salle Linux : comptes et permissions' },
+      ],
+    },
+    {
+      id: 'cyber-phishing',
+      title: "Phishing : lire les en-têtes d'un e-mail",
+      duration: '7 min',
+      goal: "Reconnaître un e-mail frauduleux à partir de ses en-têtes et réagir vite.",
+      keyPoints: [
+        "Le nom affiché se falsifie : lisez l'adresse complète, le Return-Path et le domaine réel.",
+        "Les résultats SPF et DMARC disent si le serveur expéditeur est autorisé pour ce domaine.",
+        "Un lien vers un domaine inconnu ou une double extension (.pdf.html) sont des signaux d'alerte.",
+        "Si un mot de passe a été saisi : réinitialiser, bloquer l'expéditeur, prévenir l'équipe.",
+      ],
+      commands: [
+        { cmd: 'ls mail', desc: 'lister les messages et pièces jointes' },
+        { cmd: 'cat mail/incident.eml', desc: 'lire les en-têtes complets du message' },
+        { cmd: 'grep -i facture mail/incident.eml', desc: 'retrouver les lignes utiles' },
+      ],
+      actions: [
+        { kind: 'room', to: '/cybersecurite/mail-phishing', label: 'Salle : le mail qui a tout déclenché' },
+      ],
+    },
+    {
+      id: 'cyber-ransomware',
+      title: 'Rançongiciel : les premiers réflexes',
+      duration: '8 min',
+      goal: "Réagir à une attaque par rançongiciel sans aggraver la perte de données.",
+      keyPoints: [
+        "Isoler les machines touchées du réseau sans les éteindre : on coupe la propagation et on garde les preuves.",
+        "Cherchez le point d'entrée : connexion distante inhabituelle, compte de service avec sudo, partage SMB.",
+        "Conservez les journaux, ne payez pas la rançon et restaurez depuis une sauvegarde saine et testée.",
+      ],
+      commands: [
+        { cmd: 'grep 198.51.100.23 logs/auth.log', desc: 'tracer les connexions de l’attaquant' },
+        { cmd: 'cat logs/syslog-poste.log', desc: 'voir les fichiers chiffrés et leurs heures' },
+        { cmd: 'cat preuves/chronologie.txt', desc: 'reconstituer la chronologie' },
+      ],
+      actions: [
+        { kind: 'room', to: '/cybersecurite/alerte-ransomware', label: 'Salle : alerte rançongiciel' },
+        { kind: 'room', to: '/cybersecurite/analyse-incident', label: 'Salle : traces dans les journaux' },
       ],
     },
     {
@@ -633,6 +757,84 @@ const trackDepannage: CourseTrack = {
       ],
     },
     {
+      id: 'fix-vlan-utilisateur',
+      title: 'Un poste a changé de service : le mauvais VLAN',
+      duration: '6 min',
+      goal: "Repérer un port access resté dans le VLAN par défaut après un déménagement.",
+      keyPoints: [
+        "Un port access dans le VLAN 1 (default) est isolé de son serveur s'il est dans un autre VLAN.",
+        "show vlan brief montre le VLAN de chaque port : comparez le port du poste à celui du serveur.",
+        "Correction : interface fa0/x puis switchport access vlan <numéro>, puis vérification avec show vlan brief.",
+      ],
+      commands: [
+        { cmd: 'show vlan brief', desc: 'VLAN et ports access rattachés' },
+        { cmd: 'switchport access vlan 30', desc: 'placer le port dans le VLAN 30' },
+      ],
+      actions: [
+        { kind: 'ticket', to: '/depannage/inc-1091-imprimante-vlan', label: "Ticket : l'imprimante de la scolarité a disparu" },
+        { kind: 'lab', to: '/laboratoires/depannage-vlan', label: 'Lab : le port égaré' },
+      ],
+    },
+    {
+      id: 'fix-acl-implicite',
+      title: "L'ACL et son refus implicite",
+      duration: '7 min',
+      goal: "Comprendre pourquoi une ACL qui autorise un poste bloque tous les autres.",
+      keyPoints: [
+        "Une ACL se lit de haut en bas et se termine toujours par un refus implicite de tout le reste.",
+        "Si la dernière ligne est un deny ou s'il n'y a pas de permit final, le trafic légitime est coupé.",
+        "Correction : ajouter permit ip any any en dernière ligne, après les règles précises.",
+      ],
+      commands: [
+        { cmd: 'show access-lists', desc: 'lire les entrées dans l’ordre et leurs compteurs' },
+        { cmd: 'ip access-list extended ACCES-PORTAIL', desc: 'entrer dans l’ACL nommée' },
+        { cmd: 'permit ip any any', desc: 'autoriser tout le reste du trafic' },
+      ],
+      actions: [
+        { kind: 'ticket', to: '/depannage/inc-1095-acl-ecole', label: "Ticket : l'ACL du portail bloque les élèves" },
+        { kind: 'lab', to: '/laboratoires/acl-etendue', label: 'Lab : ACL étendue' },
+      ],
+    },
+    {
+      id: 'fix-acces-internet',
+      title: "Le site n'a plus Internet : la route par défaut",
+      duration: '6 min',
+      goal: "Repérer l'absence de route par défaut sur un routeur d'agence.",
+      keyPoints: [
+        "Sans route par défaut, un routeur ne sait pas où envoyer les paquets vers une destination inconnue.",
+        "show ip route : cherchez la ligne S* 0.0.0.0/0 ; si elle manque, le routeur n'a pas de sortie.",
+        "Syntaxe : ip route 0.0.0.0 0.0.0.0 <IP du routeur voisin>.",
+      ],
+      commands: [
+        { cmd: 'show ip route', desc: 'routes connues et route par défaut' },
+        { cmd: 'ip route 0.0.0.0 0.0.0.0 10.20.0.1', desc: 'ajouter la route par défaut' },
+      ],
+      actions: [
+        { kind: 'ticket', to: '/depannage/inc-1102-route-defaut', label: "Ticket : le nouveau site n'a plus Internet" },
+        { kind: 'lab', to: '/laboratoires/route-defaut', label: 'Lab : route par défaut' },
+      ],
+    },
+    {
+      id: 'fix-errdisabled',
+      title: 'Port en err-disabled après un changement de poste',
+      duration: '7 min',
+      goal: "Rétablir un port coupé par le port-security quand le poste a été remplacé.",
+      keyPoints: [
+        "Le port-security apprend la MAC du poste autorisé : un poste neuf déclenche une violation.",
+        "Avec violation shutdown, le port passe en err-disabled : même le bon câble ne remonte pas.",
+        "Correction : clear port-security sticky interface fa0/x, puis shutdown et no shutdown sur le port.",
+      ],
+      commands: [
+        { cmd: 'show port-security interface fa0/1', desc: 'MAC apprises, violations, état du port' },
+        { cmd: 'clear port-security sticky interface fa0/1', desc: 'effacer la MAC sticky apprise' },
+        { cmd: 'shutdown / no shutdown', desc: 'réactiver un port err-disabled' },
+      ],
+      actions: [
+        { kind: 'ticket', to: '/depannage/inc-1108-err-disabled', label: 'Ticket : le poste de la direction est bloqué' },
+        { kind: 'lab', to: '/laboratoires/port-security', label: 'Lab : un poste par port' },
+      ],
+    },
+    {
       id: 'fix-entreprise',
       title: 'Du ticket à la production',
       duration: '6 min',
@@ -643,7 +845,7 @@ const trackDepannage: CourseTrack = {
         "Anticipez l'impact : les changements risqués se font hors heures ouvrées.",
       ],
       actions: [
-        { kind: 'ticket', to: '/depannage', label: 'Voir les 6 tickets d’entreprise' },
+        { kind: 'ticket', to: '/depannage', label: 'Voir les 10 tickets d’entreprise' },
         { kind: 'lab', to: '/laboratoires/capstone-switch', label: 'Capstone : raccorder un nouveau site' },
       ],
     },

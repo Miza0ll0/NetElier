@@ -7,6 +7,8 @@ import Labs from './pages/Labs';
 import LabWorkspace from './pages/LabWorkspace';
 import Paths from './pages/Paths';
 import Sandbox from './pages/Sandbox';
+import Builder from './pages/Builder';
+import Ranks from './pages/Ranks';
 import Training from './pages/Training';
 import Repairs from './pages/Repairs';
 import RepairWorkspace from './pages/RepairWorkspace';
@@ -98,6 +100,8 @@ export default function App() {
         <Route path="/linux/:roomId" element={<CyberRoom />} />
         <Route path="/parcours" element={<Paths />} />
         <Route path="/simulateur" element={<Sandbox />} />
+        <Route path="/constructeur" element={<Builder />} />
+        <Route path="/rangs" element={<Ranks />} />
         <Route path="/entrainement" element={<Navigate to="/entrainement/sous-reseaux" replace />} />
         <Route path="/entrainement/sous-reseaux" element={<Training mode="subnet" />} />
         <Route path="/entrainement/quiz-cli" element={<Training mode="quiz" />} />
