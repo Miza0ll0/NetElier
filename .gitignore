@@ -1,2 +1,7 @@
 node_modules/
 dist/
+/freebuff-sites-build/
+
+# Variables locales
+.env
+.env.local

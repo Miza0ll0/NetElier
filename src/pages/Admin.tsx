@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../lib/auth';
+import { authFetch } from '../lib/firebase';
 
 interface AdminUserRow {
   id: number;
@@ -25,6 +26,9 @@ const ERROR_MESSAGES: Record<string, string> = {
     "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
   sync_unavailable: 'Impossible de charger les comptes pour le moment. Réessayez dans un instant.',
   server_error: 'La base de données a renvoyé une erreur. Réessayez dans un instant.',
+  firebase_not_configured:
+    "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Netlify, puis redéployez.",
+  auth_unavailable: "Le service d'authentification ne répond pas pour le moment. Réessayez dans un instant.",
 };
 
 function formatDate(value: string | null): string {
@@ -57,9 +61,8 @@ export default function Admin() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin-users', {
+      const res = await authFetch('/api/admin-users', {
         headers: { Accept: 'application/json' },
-        credentials: 'same-origin',
         cache: 'no-store',
       });
       let payload: unknown = null;

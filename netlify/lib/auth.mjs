@@ -1,58 +1,9 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { verifyFirebaseIdToken } from './firebase.mjs';
 
-export const SESSION_COOKIE = 'netelier_session';
-export const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
-export const PASSWORD_RESET_TTL_MINUTES = 60;
-const PASSWORD_RESET_MIN_INTERVAL_SECONDS = 60;
 const MAX_BODY_BYTES = 64 * 1024;
 
-export function hashPassword(password) {
-  const salt = randomBytes(16).toString('hex');
-  const hash = scryptSync(password, salt, 64).toString('hex');
-  return `scrypt$${salt}$${hash}`;
-}
-
-export function verifyPassword(password, stored) {
-  if (typeof stored !== 'string') return false;
-  const parts = stored.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt' || !parts[1] || !parts[2]) return false;
-  try {
-    const expected = Buffer.from(parts[2], 'hex');
-    if (expected.length === 0) return false;
-    const actual = scryptSync(password, parts[1], expected.length);
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
-  } catch {
-    return false;
-  }
-}
-
-export function hashToken(token) {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-export function readCookie(request, name) {
-  const header = request.headers.get('cookie') ?? '';
-  for (const part of header.split(';')) {
-    const index = part.indexOf('=');
-    if (index < 0) continue;
-    if (part.slice(0, index).trim() === name) {
-      const raw = part.slice(index + 1).trim();
-      try {
-        return decodeURIComponent(raw);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return '';
-}
-
-export function sessionCookie(token, maxAgeSeconds = SESSION_MAX_AGE) {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
-}
-
-export function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+export function adminEmailFromEnv() {
+  return (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 }
 
 export function publicUser(row) {
@@ -63,10 +14,6 @@ export function publicUser(row) {
     isAdmin: Boolean(row.is_admin),
     createdAt: row.created_at,
   };
-}
-
-export function adminEmailFromEnv() {
-  return (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 }
 
 export async function readJson(request, maxBytes = MAX_BODY_BYTES) {
@@ -83,51 +30,124 @@ export async function readJson(request, maxBytes = MAX_BODY_BYTES) {
   }
 }
 
-export async function createSession(sql, userId) {
-  const token = randomBytes(32).toString('hex');
-  const tokenHash = hashToken(token);
-  const expiresAt = new Date(Date.now() + SESSION_MAX_AGE * 1000).toISOString();
-  await sql`
-    INSERT INTO sessions (token_hash, user_id, expires_at)
-    VALUES (${tokenHash}, ${userId}, ${expiresAt}::timestamptz)
-  `;
-  return token;
+export function bearerToken(request) {
+  const header = request.headers.get('authorization') ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : '';
 }
 
-export function passwordResetMinIntervalSeconds() {
-  return PASSWORD_RESET_MIN_INTERVAL_SECONDS;
-}
-
-/** Crée un jeton de réinitialisation à usage unique, stocké haché, et invalide les anciens jetons du compte. */
-export async function createPasswordReset(sql, userId) {
-  const token = randomBytes(32).toString('hex');
-  const tokenHash = hashToken(token);
-  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000).toISOString();
-  await sql`DELETE FROM password_resets WHERE user_id = ${userId}`;
-  await sql`DELETE FROM password_resets WHERE expires_at < NOW()`;
-  await sql`
-    INSERT INTO password_resets (token_hash, user_id, expires_at)
-    VALUES (${tokenHash}, ${userId}, ${expiresAt}::timestamptz)
-  `;
-  return token;
-}
-
-export async function destroySession(sql, request) {
-  const token = readCookie(request, SESSION_COOKIE);
-  if (!token || token.length > 200) return;
-  await sql`DELETE FROM sessions WHERE token_hash = ${hashToken(token)}`;
-}
-
-export async function getSession(sql, request) {
-  const token = readCookie(request, SESSION_COOKIE);
-  if (!token || token.length > 200) return null;
+async function linkLegacyUser(sql, claims, row) {
+  const adminEmail = adminEmailFromEnv();
+  const isAdmin = Boolean(row.is_admin) || (adminEmail !== '' && adminEmail === claims.email);
   const rows = await sql`
-    SELECT u.id, u.name, u.email, u.is_admin, u.created_at
-    FROM sessions s
-    JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > NOW()
+    UPDATE users
+    SET firebase_uid = ${claims.uid},
+        is_admin = ${isAdmin},
+        last_login_at = NOW()
+    WHERE id = ${row.id} AND firebase_uid IS NULL
+    RETURNING id, name, email, is_admin, created_at
+  `;
+  return rows[0] ? publicUser(rows[0]) : null;
+}
+
+async function ensureFirebaseUser(sql, claims) {
+  const email = claims.email;
+
+  const linked = await sql`
+    SELECT id, name, email, is_admin, created_at
+    FROM users
+    WHERE firebase_uid = ${claims.uid}
     LIMIT 1
   `;
-  if (rows.length === 0) return null;
-  return { tokenHash: hashToken(token), user: publicUser(rows[0]) };
+  if (linked.length > 0) {
+    const row = linked[0];
+    const adminEmail = adminEmailFromEnv();
+    const isAdmin = Boolean(row.is_admin) || (adminEmail !== '' && adminEmail === email);
+    const name = (claims.name || row.name || '').slice(0, 60);
+    const updated = await sql`
+      UPDATE users
+      SET name = ${name},
+          email = ${email},
+          is_admin = ${isAdmin},
+          last_login_at = NOW()
+      WHERE id = ${row.id}
+      RETURNING id, name, email, is_admin, created_at
+    `;
+    return publicUser(updated[0]);
+  }
+
+  // Ancien compte créé avant Firebase : on le rattache par e-mail, uniquement si Firebase
+  // a vérifié cette adresse (le jeton est déjà refusé plus haut sinon).
+  const legacy = await sql`
+    SELECT id, name, email, is_admin, created_at
+    FROM users
+    WHERE lower(email) = ${email} AND firebase_uid IS NULL
+    LIMIT 1
+  `;
+  if (legacy.length > 0) {
+    const user = await linkLegacyUser(sql, claims, legacy[0]);
+    if (user) return user;
+  }
+
+  const countRows = await sql`SELECT COUNT(*)::int AS count FROM users`;
+  const isFirst = Number(countRows[0]?.count ?? 0) === 0;
+  const adminEmail = adminEmailFromEnv();
+  const isAdmin = isFirst || (adminEmail !== '' && adminEmail === email);
+  const fallbackName = email.split('@')[0] || 'Membre';
+  const name = (claims.name || fallbackName).slice(0, 60);
+
+  try {
+    const inserted = await sql`
+      INSERT INTO users (name, email, firebase_uid, is_admin, last_login_at)
+      VALUES (${name}, ${email}, ${claims.uid}, ${isAdmin}, NOW())
+      ON CONFLICT (firebase_uid)
+      DO UPDATE SET
+        name = COALESCE(NULLIF(EXCLUDED.name, ''), users.name),
+        email = EXCLUDED.email,
+        last_login_at = NOW()
+      RETURNING id, name, email, is_admin, created_at
+    `;
+    return publicUser(inserted[0]);
+  } catch (error) {
+    if (error?.code === '23505' || String(error?.message ?? '').includes('duplicate key')) {
+      const retry = await sql`
+        SELECT id, name, email, is_admin, created_at
+        FROM users
+        WHERE lower(email) = ${email} AND firebase_uid IS NULL
+        LIMIT 1
+      `;
+      if (retry.length > 0) {
+        const user = await linkLegacyUser(sql, claims, retry[0]);
+        if (user) return user;
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Authentifie la requête avec le jeton Firebase (en-tête `Authorization: Bearer …`),
+ * puis crée ou met à jour le compte correspondant dans Neon.
+ */
+export async function authenticate(sql, request) {
+  const token = bearerToken(request);
+  if (!token) return { error: 'unauthenticated', status: 401 };
+
+  const verified = await verifyFirebaseIdToken(token);
+  if (!verified.ok) {
+    if (verified.error === 'firebase_not_configured') {
+      return { error: 'firebase_not_configured', status: 503 };
+    }
+    if (verified.error === 'auth_unavailable') {
+      return { error: 'auth_unavailable', status: 503 };
+    }
+    return { error: 'unauthenticated', status: 401 };
+  }
+
+  const claims = verified.token;
+  if (!claims.email) return { error: 'unauthenticated', status: 401 };
+  if (!claims.emailVerified) return { error: 'email_not_verified', status: 403 };
+
+  const user = await ensureFirebaseUser(sql, claims);
+  return { user, token: claims };
 }

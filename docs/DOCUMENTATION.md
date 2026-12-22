@@ -25,23 +25,25 @@ Netelier est une application monopage (SPA) React. Tout le contenu pédagogique 
 ```text
 ┌──────────────────────── Navigateur ────────────────────────┐
 │  React + Vite (dist/)                                      │
-│  ├── AuthProvider       : session, login, register, logout │
+│  ├── AuthProvider       : Firebase Auth + synchro compte   │
 │  ├── ProgressProvider   : progression + cache localStorage │
 │  └── Pages & composants : cours, labs, salles, terminal…   │
 └───────────────┬────────────────────────────────────────────┘
-                │ fetch /api/*  (cookie netelier_session)
+                │ Firebase Authentication (inscription, connexion,
+                │ vérification d'e-mail, mot de passe oublié)
+                │ fetch /api/*  (Authorization: Bearer <jeton>)
 ┌───────────────▼──────────────── Netlify ───────────────────┐
 │  Redirections netlify.toml : /api/* → /.netlify/functions/*│
-│  ├── auth.mjs        : GET/POST  /api/auth                  │
+│  ├── auth.mjs        : GET       /api/auth                  │
 │  ├── admin-users.mjs : GET       /api/admin-users           │
 │  └── progress.mjs    : GET/PUT   /api/progress              │
-│        └── lib/db.mjs  (Neon, schéma auto)                  │
-│        └── lib/auth.mjs (scrypt, sessions, cookie, resets)  │
-│        └── lib/mail.mjs (envoi d'e-mails via Resend)        │
+│        └── lib/db.mjs      (Neon, schéma auto)              │
+│        └── lib/firebase.mjs (vérification du jeton Firebase)│
+│        └── lib/auth.mjs    (compte Neon lié au compte Firebase)│
 └───────────────┬────────────────────────────────────────────┘
                 │ @neondatabase/serverless (HTTPS)
 ┌───────────────▼──────────────── Neon Postgres ─────────────┐
-│  users · sessions · user_progress · password_resets        │
+│  users (firebase_uid) · user_progress                      │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -56,16 +58,18 @@ Points clés :
 
 ## 2. Fonctionnalités détaillées
 
-### 2.1 Connexion et création de compte (`AuthPage.tsx`)
+### 2.1 Connexion et création de compte (`AuthPage.tsx`, `VerifyEmailPage.tsx`)
 
-- Affichée avant tout le contenu aux visiteurs non connectés (`App.tsx`).
-- **Mot de passe oublié** : le lien « Mot de passe oublié ? » ouvre un formulaire à e-mail. Le serveur crée un jeton aléatoire (64 caractères hexadécimaux), stocke son empreinte SHA-256 dans `password_resets` avec une expiration de 60 minutes, puis envoie par e-mail (Resend) un lien vers `/reinitialiser-mot-de-passe?token=…`. Un nouveau jeton n'est possible que 60 secondes après le précédent. La réponse est toujours « envoyé » même si l'e-mail est inconnu (pas de révélation des comptes).
-- **Nouveau mot de passe** (`ResetPasswordPage.tsx`) : formulaire mot de passe + confirmation. Le jeton est vérifié (empreinte, expiration), le mot de passe est haché en scrypt, tous les jetons du compte et toutes ses sessions sont supprimés, puis une nouvelle session est ouverte et l'utilisateur arrive sur l'accueil. Un jeton expiré, déjà utilisé ou inconnu renvoie `invalid_token`.
+- Affichée avant tout le contenu aux visiteurs non connectés (`App.tsx`). L'authentification est assurée par **Firebase Authentication** (SDK web `firebase/auth`), configuré par les variables `VITE_FIREBASE_*`.
 - Deux onglets : **Se connecter** et **Créer un compte**.
 - Champs : nom affiché (2 à 60 caractères), e-mail (format vérifié, 254 caractères max), mot de passe (8 caractères minimum, 200 max).
-- Messages d'erreur en français : e-mail ou mot de passe incorrect, compte déjà existant, mot de passe trop court, e-mail invalide, nom trop court, base non configurée, serveur injoignable.
-- Après connexion, l'utilisateur arrive sur l'accueil. Le bouton de déconnexion est dans la barre du haut (icône) et sur la carte de compte de la page Parcours.
-- Si les fonctions ou la base ne répondent pas, un écran « Connexion indisponible » s'affiche avec un bouton **Réessayer**.
+- **Inscription** : `createUserWithEmailAndPassword`, puis le nom est enregistré dans le profil Firebase (`updateProfile`), puis `sendEmailVerification` envoie un lien à usage unique qui revient sur le site (`url: window.location.origin`). Le compte Firebase est créé immédiatement, mais l'accès au site reste bloqué.
+- **Écran de vérification** (`VerifyEmailPage.tsx`) : tant que `emailVerified` est faux, l'utilisateur voit « Vérifiez votre e-mail » avec le bouton « J'ai vérifié mon e-mail » (`user.reload()`), « Renvoyer l'e-mail de vérification » et « Se déconnecter ». L'état est aussi vérifié au retour sur l'onglet et toutes les 5 secondes. Dès que l'adresse est vérifiée, le profil est synchronisé avec Neon et l'utilisateur entre dans le site.
+- **Lien de vérification** : à usage unique, géré par Firebase. Il expire au bout de **3 jours** (durée par défaut de Firebase, non réglable depuis la console ni par le SDK web).
+- **Mot de passe oublié** : le lien « Mot de passe oublié ? » ouvre un formulaire à e-mail qui appelle `sendPasswordResetEmail` (avec retour sur le site). Firebase envoie un lien à usage unique valable **1 heure** ; le nouveau mot de passe se choisit sur la page sécurisée de Firebase, puis l'utilisateur revient sur le site. La réponse affichée est toujours « envoyé », même si l'e-mail est inconnu (pas de révélation des comptes).
+- **Déconnexion** : `signOut(auth)` ; le bouton est dans la barre du haut (icône) et sur la carte de compte de la page Parcours.
+- Messages d'erreur en français : e-mail ou mot de passe incorrect, compte déjà existant, mot de passe trop court, e-mail invalide, nom trop court, trop de tentatives, domaine non autorisé dans Firebase, méthode E-mail/Mot de passe non activée, base non configurée, serveur injoignable.
+- Si Firebase, les fonctions ou la base ne répondent pas, un écran « Connexion indisponible » s'affiche avec **Réessayer** et **Se déconnecter**.
 
 ### 2.2 Accueil (`Home.tsx`)
 
@@ -313,21 +317,15 @@ Total : **38 leçons**, **16 labs**, **10 tickets**, **12 salles** (8 cyber + 4 
 | `id` | `SERIAL PRIMARY KEY` | |
 | `name` | `TEXT NOT NULL` | 2 à 60 caractères, espaces normalisés |
 | `email` | `TEXT NOT NULL UNIQUE` | stocké en minuscules |
-| `password_hash` | `TEXT NOT NULL` | format `scrypt$<sel hex>$<empreinte hex>` |
+| `password_hash` | `TEXT` | ancienne colonne (mots de passe gérés par Firebase), vide pour les nouveaux comptes |
+| `firebase_uid` | `TEXT` (index unique) | identifiant du compte Firebase (`uid`) |
 | `is_admin` | `BOOLEAN NOT NULL DEFAULT FALSE` | |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `last_login_at` | `TIMESTAMPTZ` | mis à jour à chaque connexion |
 
-### 6.2 Table `sessions`
+### 6.2 Anciennes tables `sessions` et `password_resets`
 
-| Colonne | Type | Notes |
-|---|---|---|
-| `token_hash` | `TEXT PRIMARY KEY` | SHA-256 du jeton ; le jeton en clair n'est jamais stocké |
-| `user_id` | `INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE` | |
-| `expires_at` | `TIMESTAMPTZ NOT NULL` | 30 jours après création |
-| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
-
-Les sessions expirées sont supprimées à chaque connexion réussie.
+Ces tables, ainsi que la colonne `password_hash`, servaient à l'ancienne authentification maison (scrypt + cookie + jetons de réinitialisation Resend). Elles ne sont plus lues ni écrites. Elles peuvent rester dans les bases existantes sans risque ; les nouvelles installations ne les créent plus.
 
 ### 6.3 Table `user_progress`
 
@@ -341,13 +339,15 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 ### 6.4 Sécurité
 
-- **Mots de passe** : dérivés avec `scrypt` (sel aléatoire de 16 octets, clé de 64 octets) ; comparaison à temps constant (`timingSafeEqual`).
-- **Sessions** : jeton aléatoire de 32 octets (64 caractères hexadécimaux) ; stocké haché en SHA-256.
-- **Cookie** : `netelier_session=<jeton>; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000` (30 jours). Effacé à la déconnexion (`Max-Age=0`).
-- **Validation** : nom 2–60 caractères, e-mail par expression régulière et 254 caractères max, mot de passe 8–200 caractères ; corps JSON limité à 64 Ko pour l'authentification et 256 Ko pour la progression.
+- **Mots de passe** : gérés par Firebase Authentication (Google). Le site ne les voit jamais et n'en stocke aucun. La validation côté client exige 8 caractères minimum (limite Firebase).
+- **Jeton d'identité** : après connexion, le navigateur obtient un jeton Firebase (`getIdToken()`) et l'envoie dans l'en-tête `Authorization: Bearer <jeton>` à chaque appel `/api/*`. Aucun cookie de session maison n'est utilisé.
+- **Vérification côté serveur** (`netlify/lib/firebase.mjs`) : signature RS256 contrôlée avec les clés publiques de Google (`securetoken@system.gserviceaccount.com`, mises en cache 1 heure), puis `aud` = identifiant du projet, `iss` = `https://securetoken.google.com/<projet>`, `exp` non dépassé, `iat` raisonnable, `sub` non vide. Aucun secret n'est nécessaire.
+- **E-mail vérifié obligatoire** : le serveur refuse (`403 email_not_verified`) tout jeton dont `email_verified` est faux, en plus du blocage côté interface.
+- **Validation** : nom 2–60 caractères, e-mail par expression régulière et 254 caractères max, corps JSON limité à 64 Ko pour l'authentification et 256 Ko pour la progression.
 - **SQL** : requêtes paramétrées par balises template Neon (pas de concaténation de chaînes).
-- **Admin** : `GET /api/admin-users` vérifie la session puis `isAdmin` ; sinon `401` ou `403`.
+- **Admin** : `GET /api/admin-users` vérifie le jeton puis `isAdmin` ; sinon `401` ou `403`.
 - **Règles d'administration** : le premier compte créé (table `users` vide) devient administrateur. Si `ADMIN_EMAIL` est défini dans Netlify, le compte ayant cet e-mail est promu administrateur à son inscription et à sa connexion.
+- **Anciens comptes** : un compte Neon créé avant Firebase (même e-mail, `firebase_uid` vide) est rattaché automatiquement au premier jeton Firebase vérifié portant cet e-mail (`email_verified` obligatoire). Sa progression et son rôle admin sont conservés.
 
 ### 6.5 Fonctions serveur
 
@@ -357,16 +357,14 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   - `ensureSchema(sql)` crée les trois tables (une seule fois par instance de fonction, via une promesse mémorisée ; réessayée en cas d'échec).
   - `json(body, status, headers)` renvoie une `Response` JSON sans cache.
   - `isPlainObject(value)` vérifie qu'une valeur est un objet simple.
+- `netlify/lib/firebase.mjs` : `getFirebaseProjectId()` lit `FIREBASE_PROJECT_ID`, sinon `VITE_FIREBASE_PROJECT_ID` ; `verifyFirebaseIdToken(idToken)` renvoie `{ ok: true, token: { uid, email, emailVerified, name, provider } }` ou `{ ok: false, error: 'firebase_not_configured' | 'auth_unavailable' | 'invalid_token' }`.
 - `netlify/lib/auth.mjs` :
-  - `hashPassword`, `verifyPassword` (scrypt), `hashToken` (SHA-256) ;
-  - `readCookie`, `sessionCookie`, `clearSessionCookie` ;
+  - `bearerToken(request)` lit l'en-tête `Authorization: Bearer …` ;
+  - `authenticate(sql, request)` vérifie le jeton, exige `email_verified`, puis crée le compte Neon ou le met à jour (`ensureFirebaseUser` : recherche par `firebase_uid`, rattachement d'un ancien compte par e-mail vérifié, sinon insertion ; premier compte ou `ADMIN_EMAIL` = admin) ; renvoie `{ user, token }` ou `{ error, status }` ;
   - `publicUser(row)` extrait les champs publics (`id`, `name`, `email`, `isAdmin`, `createdAt`) ;
   - `adminEmailFromEnv()` lit `ADMIN_EMAIL` en minuscules ;
-  - `readJson(request, maxBytes)` lit et valide un corps JSON ;
-  - `createSession(sql, userId)`, `destroySession(sql, request)`, `getSession(sql, request)` ;
-  - `createPasswordReset(sql, userId)` crée un jeton de réinitialisation à usage unique (SHA-256, 60 minutes) et supprime les anciens jetons du compte ; `PASSWORD_RESET_TTL_MINUTES` = 60 ; `passwordResetMinIntervalSeconds()` = 60.
-- `netlify/lib/mail.mjs` : `isMailConfigured()` vérifie `RESEND_API_KEY` et `MAIL_FROM` ; `sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes })` envoie l'e-mail via l'API HTTP Resend (`https://api.resend.com/emails`).
-- `netlify/functions/auth.mjs` : `GET` renvoie l'utilisateur de la session ou `401` ; `POST` traite `action: register | login | logout | request-password-reset | reset-password`.
+  - `readJson(request, maxBytes)` lit et valide un corps JSON.
+- `netlify/functions/auth.mjs` : `GET` authentifie le jeton, synchronise le compte Neon et renvoie `{ user }` ; `401 unauthenticated`, `403 email_not_verified`, `503 firebase_not_configured` ou `auth_unavailable`.
 - `netlify/functions/admin-users.mjs` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` (comptage des clés dans les objets de progression). Les comptes sont triés par date d'inscription.
 - `netlify/functions/progress.mjs` : `GET` renvoie `{ progress, updatedAt }` (ou `progress: null`) ; `PUT` valide l'objet et fait un `INSERT ... ON CONFLICT (user_id) DO UPDATE`.
 
@@ -417,7 +415,8 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 | Fichier | Fonctions / éléments exportés | Rôle |
 |---|---|---|
-| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Session côté client : `user`, `status`, `error`, `login`, `register`, `requestPasswordReset`, `resetPassword`, `logout`, `retry`. Au démarrage, `GET /api/auth` ; `401` = visiteur, `503` = base non configurée, autre erreur = serveur injoignable. |
+| `src/lib/firebase.ts` | `isFirebaseConfigured`, `getFirebaseAuth`, `authFetch` | Initialise Firebase avec les variables `VITE_FIREBASE_*` ; `authFetch` ajoute le jeton Firebase à chaque appel `/api/*`. |
+| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Authentification Firebase côté client : `user`, `status`, `error`, `pendingVerification`, `verificationError`, `login`, `register`, `requestPasswordReset`, `resendVerification`, `checkVerification`, `logout`, `retry`. Après connexion d'un e-mail vérifié, `GET /api/auth` crée ou met à jour le compte Neon. |
 | `src/lib/progress.tsx` | `ProgressProvider`, `useProgress` | Progression, fusion, cache local, enregistrement différé, statut de sauvegarde. |
 
 ### 8.2 Frontend — simulateurs
@@ -433,7 +432,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 | Fichier | Rôle |
 |---|---|
-| `src/App.tsx` | Porte d'authentification (`AuthPage`, chargement, erreur) puis routes protégées dans `Layout`. Page 404. |
+| `src/App.tsx` | Porte d'authentification (`AuthPage`, `VerifyEmailPage`, chargement, erreur) puis routes protégées dans `Layout`. Page 404. |
 | `src/main.tsx` | Monte `AuthProvider` → `ProgressProvider` → `BrowserRouter` → `App`. |
 | `src/components/Layout.tsx` | Barre latérale, tiroir mobile, fil d'Ariane, barre du haut, navigation selon le rôle. |
 | `src/components/Terminal.tsx` | Terminal de l'espace de travail réseau : onglets d'équipements, raccourcis, panneau Actions, complétion Tab, historique. |
@@ -447,7 +446,8 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `src/components/AccountCard.tsx` | Carte de compte et état de synchronisation. |
 | `src/components/LabCard.tsx` | Carte de lab et badge de difficulté. |
 | `src/components/Logo.tsx` | Logo Netelier. |
-| `src/pages/AuthPage.tsx` | Connexion / création de compte. |
+| `src/pages/AuthPage.tsx` | Connexion / création de compte / mot de passe oublié (Firebase). |
+| `src/pages/VerifyEmailPage.tsx` | Écran « Vérifiez votre e-mail » : renvoyer l'e-mail, vérifier, se déconnecter. |
 | `src/pages/Home.tsx` | Accueil. |
 | `src/pages/Courses.tsx`, `CourseLesson.tsx` | Écoles et leçons. |
 | `src/pages/Labs.tsx`, `LabWorkspace.tsx` | Liste des labs et espace de travail. |
@@ -483,7 +483,6 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `/simulateur` | Simulateur libre | Connecté |
 | `/constructeur` | Constructeur réseau (option `?scenario=ecole\|pme\|agence`) | Connecté |
 | `/rangs` | Rangs et défis de la semaine | Connecté |
-| `/reinitialiser-mot-de-passe?token=…` | Choix d'un nouveau mot de passe | Visiteur (lien reçu par e-mail) |
 | `/entrainement/sous-reseaux` | Atelier sous-réseaux | Connecté |
 | `/entrainement/quiz-cli` | Quiz CLI | Connecté |
 | `/admin` | Utilisateurs | Admin uniquement |
@@ -492,32 +491,31 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 | Méthode | Route | Corps | Réponse |
 |---|---|---|---|
-| `GET` | `/api/auth` | — | `200 { user }` ou `401 { error: "unauthenticated" }` |
-| `POST` | `/api/auth` | `{ action: "register", name, email, password }` | `201 { user }` + cookie |
-| `POST` | `/api/auth` | `{ action: "login", email, password }` | `200 { user }` + cookie |
-| `POST` | `/api/auth` | `{ action: "logout" }` | `200 { ok: true }` + cookie effacé |
-| `POST` | `/api/auth` | `{ action: "request-password-reset", email }` | `200 { ok: true }` (toujours, compte existant ou non) ; `503 email_not_configured` ; `502 email_send_failed` |
-| `POST` | `/api/auth` | `{ action: "reset-password", token, password }` | `200 { user }` + cookie ; `400 invalid_token` ou `weak_password` |
-| `GET` | `/api/admin-users` | — | `200 { users: [...] }` (admin) |
-| `GET` | `/api/progress` | — | `200 { progress, updatedAt }` |
-| `PUT` | `/api/progress` | `{ progress: {...} }` | `200 { saved: true, updatedAt }` |
+| `GET` | `/api/auth` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { user }` ou `401 unauthenticated` ; `403 email_not_verified` |
+| `GET` | `/api/admin-users` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { users: [...] }` (admin) |
+| `GET` | `/api/progress` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { progress, updatedAt }` |
+| `PUT` | `/api/progress` | `{ progress: {...} }` + en-tête `Authorization` | `200 { saved: true, updatedAt }` |
+
+Inscription, connexion, déconnexion, vérification d'e-mail et mot de passe oublié ne passent pas par `/api/*` : le SDK Firebase les traite directement dans le navigateur. Les liens reçus par e-mail ouvrent la page sécurisée de Firebase (`<authDomain>/__/auth/action`), puis reviennent sur le site.
 
 ### 9.3 Codes d'erreur
 
 | Code | HTTP | Signification |
 |---|---|---|
 | `database_not_configured` | 503 | Aucune variable de connexion à la base |
-| `unauthenticated` | 401 | Session absente ou expirée |
+| `unauthenticated` | 401 | Jeton Firebase absent, invalide ou expiré |
+| `email_not_verified` | 403 | Jeton valide mais adresse e-mail pas encore vérifiée |
+| `firebase_not_configured` | 503 | `VITE_FIREBASE_PROJECT_ID` (ou `FIREBASE_PROJECT_ID`) absent côté serveur |
+| `auth_unavailable` | 503 | Clés publiques de Google injoignables pour vérifier le jeton |
 | `forbidden` | 403 | Compte non administrateur |
-| `invalid_name` | 400 | Nom vide ou hors 2–60 caractères |
-| `invalid_email` | 400 | E-mail mal formé |
-| `weak_password` | 400 | Moins de 8 caractères |
-| `email_taken` | 409 | E-mail déjà inscrit |
-| `invalid_credentials` | 401 | E-mail ou mot de passe incorrect |
-| `invalid_token` | 400 | Jeton de réinitialisation inconnu, expiré ou déjà utilisé |
-| `email_not_configured` | 503 | `RESEND_API_KEY` ou `MAIL_FROM` absent |
-| `email_send_failed` | 502 | Échec de l'envoi chez Resend |
-| `invalid_action` | 400 | Action d'authentification inconnue |
+| `invalid_name` | 400 | Nom vide ou hors 2–60 caractères (contrôle côté client) |
+| `invalid_email` | 400 | E-mail mal formé (Firebase `auth/invalid-email`) |
+| `weak_password` | 400 | Moins de 8 caractères (Firebase `auth/weak-password`) |
+| `email_taken` | 409 | E-mail déjà inscrit (Firebase `auth/email-already-in-use`) |
+| `invalid_credentials` | 401 | E-mail ou mot de passe incorrect (Firebase `auth/invalid-credential`) |
+| `too_many_requests` | côté client | Trop de tentatives (Firebase `auth/too-many-requests`) |
+| `provider_not_enabled` | côté client | E-mail/Mot de passe désactivé dans la console Firebase |
+| `unauthorized_domain` | côté client | Domaine du site absent des domaines autorisés Firebase |
 | `invalid_json` | 400 | Corps JSON illisible |
 | `payload_too_large` | 413 | Corps trop volumineux |
 | `invalid_progress` | 400 | Objet progression manquant ou invalide |
@@ -561,16 +559,17 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   status = 200
 ```
 
-Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `RESEND_API_KEY` et `MAIL_FROM` (facultatives, pour la réinitialisation de mot de passe).
+Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` et `VITE_FIREBASE_APP_ID` (obligatoires pour l'authentification ; `FIREBASE_PROJECT_ID` facultative pour remplacer `VITE_FIREBASE_PROJECT_ID` côté serveur).
 
 Étapes :
 
 1. Pousser le dépôt sur GitHub (`main`).
 2. Sur Netlify : **Add new site → Import an existing project**, choisir le dépôt.
 3. Ajouter `DATABASE_URL` dans **Site configuration → Environment variables** (la chaîne de connexion Neon, avec `?sslmode=require`).
-4. Déployer.
-5. Ouvrir le site, créer le premier compte : il devient administrateur.
-6. Vérifier `/api/auth` : `{"error":"unauthenticated"}` signifie que la fonction et la base communiquent.
+4. Dans la console Firebase : créer le projet, activer **Authentication → Sign-in method → E-mail/Mot de passe**, ajouter le domaine Netlify dans **Authentication → Settings → Authorized domains**, puis enregistrer une application Web et copier `apiKey`, `authDomain`, `projectId`, `appId` dans les quatre variables `VITE_FIREBASE_*` de Netlify.
+5. Déployer (ou relancer le déploiement : les variables `VITE_*` sont lues au moment du build).
+6. Ouvrir le site, créer le premier compte, puis ouvrir le lien de vérification reçu par e-mail : le compte devient administrateur.
+7. Vérifier `/api/auth` : `{"error":"unauthenticated"}` signifie que la fonction et la base communiquent.
 
 ### 10.3 Vérifier que la base et le site communiquent
 
@@ -591,12 +590,15 @@ Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `RESEND_A
 | Symptôme | Cause probable | Solution |
 |---|---|---|
 | « Connexion indisponible » + base non activée | `DATABASE_URL` absente | Ajouter la variable dans Netlify et redéployer |
+| « Connexion indisponible » + Firebase non configuré | Variables `VITE_FIREBASE_*` absentes ou déploiement non relancé | Ajouter les quatre variables dans Netlify et redéployer |
 | « Connexion indisponible » sur un aperçu freebuff | Pas de fonctions serveur sur cet hébergement | Utiliser le site Netlify |
-| `invalid_credentials` avec un compte créé à la main dans Neon | `password_hash` absent ou au mauvais format | Créer le compte via l'inscription du site ; mettre `is_admin = TRUE` dans Neon si besoin |
+| `provider_not_enabled` à l'inscription ou à la connexion | E-mail/Mot de passe désactivé dans Firebase | Authentication → Sign-in method → activer E-mail/Mot de passe |
+| `unauthorized_domain` en envoyant un e-mail | Domaine du site absent des domaines autorisés Firebase | Authentication → Settings → Authorized domains → ajouter `VOTRE-SITE.netlify.app` |
+| `unauthenticated` alors que Firebase est configuré | `VITE_FIREBASE_PROJECT_ID` ne correspond pas au projet du jeton, ou jeton expiré | Vérifier la variable, puis se déconnecter et se reconnecter |
+| E-mails non reçus | Message en spam, ou adresse erronée | Regarder les spams ; vérifier l'adresse dans Firebase Authentication → Users ; utiliser « Renvoyer l'e-mail de vérification » |
+| Compte bloqué sur « Vérifiez votre e-mail » | Le lien n'a pas encore été ouvert | Ouvrir le lien reçu (ou le renvoyer), puis « J'ai vérifié mon e-mail » ; le lien expire au bout de 3 jours |
 | Compte non admin | Il ne s'agit pas du premier compte et son e-mail n'est pas `ADMIN_EMAIL` | `UPDATE users SET is_admin = TRUE WHERE email = '…';` |
-| Progression non enregistrée | Session expirée ou base injoignable | Se reconnecter, vérifier `/api/auth`, bouton « Synchroniser maintenant » |
-| « Mot de passe oublié » répond `email_not_configured` | `RESEND_API_KEY` ou `MAIL_FROM` absent dans Netlify | Ajouter les deux variables et redéployer |
-| E-mail de réinitialisation non reçu | Domaine non vérifié chez Resend, ou message en spam | Vérifier le domaine chez Resend, `MAIL_FROM`, puis regarder le dossier spam ; le lien expire au bout de 60 minutes |
+| Progression non enregistrée | Jeton expiré, e-mail non vérifié ou base injoignable | Se reconnecter, vérifier `/api/auth`, bouton « Synchroniser maintenant » |
 | Le terminal ne répond pas à une commande | Commande hors du mode courant ou faute de frappe | Taper `?`, ouvrir **Actions**, ou vérifier le mode dans l'invite |
 
 ---
@@ -607,5 +609,6 @@ Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `RESEND_A
 - **Ancienne table `progress`** : conservée dans les bases existantes, plus lue ni écrite.
 - **Sauvegarde d'état des labs** : la configuration en cours et les sessions terminal sont stockées par navigateur (non synchronisées entre appareils) ; seuls les résultats (labs terminés, objectifs, scores…) sont liés au compte.
 - **Simulation** : les réseaux, serveurs et services sont virtuels ; aucune commande n'est exécutée sur une vraie machine.
-- **Réinitialisation de mot de passe** : disponible seulement si `RESEND_API_KEY` et `MAIL_FROM` sont configurés dans Netlify (service Resend).
-- **Pas de vérification d'e-mail à l'inscription** : le compte est actif dès sa création.
+- **E-mails d'authentification** : envoyés par Firebase (expéditeur `noreply@VOTRE-PROJET.firebaseapp.com`), sans domaine personnalisé. Le quota du plan gratuit Firebase s'applique (réinitialisation : 150 e-mails par jour ; vérification : 1 000 par jour).
+- **Durée des liens** : le lien de vérification Firebase est à usage unique et expire au bout de 3 jours (durée par défaut, non réglable). Le lien de réinitialisation est à usage unique et expire au bout de 1 heure. Le lien « Renvoyer l'e-mail de vérification » n'a pas de délai anti-spam côté site : Firebase applique ses propres limites.
+- **Comptes créés hors Firebase** : un compte Neon sans `firebase_uid` ne peut plus se connecter par mot de passe ; il est rattaché automatiquement au compte Firebase de même e-mail une fois l'adresse vérifiée.

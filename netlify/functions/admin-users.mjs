@@ -1,5 +1,5 @@
 import { ensureSchema, getSql, isPlainObject, json } from '../lib/db.mjs';
-import { getSession } from '../lib/auth.mjs';
+import { authenticate } from '../lib/auth.mjs';
 
 function countEntries(value) {
   return isPlainObject(value) ? Object.keys(value).length : 0;
@@ -15,9 +15,9 @@ export default async function handler(request) {
   try {
     await ensureSchema(sql);
 
-    const session = await getSession(sql, request);
-    if (!session) return json({ error: 'unauthenticated' }, 401);
-    if (!session.user.isAdmin) return json({ error: 'forbidden' }, 403);
+    const auth = await authenticate(sql, request);
+    if (auth.error) return json({ error: auth.error }, auth.status);
+    if (!auth.user.isAdmin) return json({ error: 'forbidden' }, 403);
 
     const rows = await sql`
       SELECT u.id, u.name, u.email, u.is_admin, u.created_at, u.last_login_at,

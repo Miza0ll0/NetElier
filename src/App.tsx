@@ -18,7 +18,7 @@ import LinuxHome from './pages/LinuxHome';
 import Courses from './pages/Courses';
 import CourseLesson from './pages/CourseLesson';
 import AuthPage from './pages/AuthPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
+import VerifyEmailPage from './pages/VerifyEmailPage';
 import Admin from './pages/Admin';
 import { useAuth } from './lib/auth';
 
@@ -46,11 +46,25 @@ function AuthLoadingScreen() {
   );
 }
 
-function AuthErrorScreen({ code, onRetry }: { code: string | null; onRetry: () => void }) {
+function AuthErrorScreen({
+  code,
+  onRetry,
+  onLogout,
+}: {
+  code: string | null;
+  onRetry: () => void;
+  onLogout: () => Promise<void>;
+}) {
   const message =
-    code === 'database_not_configured'
-      ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
-      : "Impossible de joindre le serveur pour vérifier votre session. Vérifiez votre connexion, puis réessayez.";
+    code === 'firebase_not_configured'
+      ? "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID et VITE_FIREBASE_APP_ID dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
+      : code === 'database_not_configured'
+        ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify (Site configuration → Environment variables), puis relancez le déploiement."
+        : code === 'unauthenticated'
+          ? "Votre session n'a pas pu être vérifiée. Déconnectez-vous puis reconnectez-vous."
+          : code === 'auth_unavailable'
+            ? "Le service d'authentification Firebase ne répond pas pour le moment. Réessayez dans un instant."
+            : "Impossible de joindre le serveur pour vérifier votre session. Vérifiez votre connexion, puis réessayez.";
 
   return (
     <div className="auth-shell">
@@ -67,26 +81,42 @@ function AuthErrorScreen({ code, onRetry }: { code: string | null; onRetry: () =
         <h1>Connexion indisponible</h1>
         <p className="auth-lede">{message}</p>
         <p className="auth-note">
-          Les comptes et la progression passent par les fonctions Netlify et la base Neon. Si vous
-          ouvrez un aperçu sans base de données, utilisez le site déployé sur Netlify.
+          Les comptes passent par Firebase Authentication et la progression par les fonctions
+          Netlify et la base Neon. Si vous ouvrez un aperçu sans ces services, utilisez le site
+          déployé sur Netlify.
         </p>
-        <button type="button" className="btn btn-primary btn-full" onClick={onRetry}>
-          <RefreshCw size={15} /> Réessayer
-        </button>
+        <div className="auth-form">
+          <button type="button" className="btn btn-primary btn-full" onClick={onRetry}>
+            <RefreshCw size={15} /> Réessayer
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-full"
+            onClick={() => void onLogout()}
+          >
+            Se déconnecter
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 export default function App() {
-  const { user, status, error, retry } = useAuth();
+  const { user, status, error, pendingVerification, retry, logout } = useAuth();
 
   if (status === 'loading') return <AuthLoadingScreen />;
-  if (status === 'error') return <AuthErrorScreen code={error} onRetry={retry} />;
+  if (status === 'error') return <AuthErrorScreen code={error} onRetry={retry} onLogout={logout} />;
+  if (pendingVerification) {
+    return (
+      <Routes>
+        <Route path="*" element={<VerifyEmailPage />} />
+      </Routes>
+    );
+  }
   if (!user) {
     return (
       <Routes>
-        <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
         <Route path="*" element={<AuthPage />} />
       </Routes>
     );

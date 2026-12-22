@@ -4,9 +4,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type ActionCodeSettings,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import { getFirebaseAuth, isFirebaseConfigured } from './firebase';
 
 export interface AuthUser {
   id: number;
@@ -18,14 +31,21 @@ export interface AuthUser {
 
 export type AuthStatus = 'loading' | 'ready' | 'error';
 
+interface PendingVerification {
+  email: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
   error: string | null;
+  pendingVerification: PendingVerification | null;
+  verificationError: string | null;
   login: (email: string, password: string) => Promise<string | null>;
   register: (name: string, email: string, password: string) => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
-  resetPassword: (token: string, password: string) => Promise<string | null>;
+  resendVerification: () => Promise<string | null>;
+  checkVerification: () => Promise<boolean>;
   logout: () => Promise<void>;
   retry: () => void;
 }
@@ -47,46 +67,38 @@ function parseUser(value: unknown): AuthUser | null {
   };
 }
 
-async function postAuthRaw(body: Record<string, string>): Promise<{
-  data?: { user?: unknown; ok?: unknown; error?: unknown };
-  error?: string;
-}> {
-  try {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(body),
-    });
-    let payload: unknown = null;
-    try {
-      payload = await res.json();
-    } catch {
-      return { error: res.status === 503 ? 'database_not_configured' : 'sync_unavailable' };
-    }
-    const data = (payload ?? {}) as { user?: unknown; ok?: unknown; error?: unknown };
-    if (!res.ok) {
-      return {
-        error:
-          typeof data.error === 'string'
-            ? data.error
-            : res.status === 503
-              ? 'database_not_configured'
-              : 'sync_unavailable',
-      };
-    }
-    return { data };
-  } catch {
-    return { error: 'sync_unavailable' };
-  }
+function actionCodeSettings(): ActionCodeSettings {
+  return { url: window.location.origin, handleCodeInApp: false };
 }
 
-async function postAuth(body: Record<string, string>): Promise<{ user?: AuthUser; error?: string }> {
-  const result = await postAuthRaw(body);
-  if (result.error || !result.data) return { error: result.error ?? 'sync_unavailable' };
-  const user = parseUser(result.data.user);
-  if (!user) return { error: 'sync_unavailable' };
-  return { user };
+function mapFirebaseError(error: unknown): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+    case 'auth/invalid-login-credentials':
+      return 'invalid_credentials';
+    case 'auth/email-already-in-use':
+      return 'email_taken';
+    case 'auth/weak-password':
+      return 'weak_password';
+    case 'auth/invalid-email':
+      return 'invalid_email';
+    case 'auth/too-many-requests':
+      return 'too_many_requests';
+    case 'auth/network-request-failed':
+      return 'sync_unavailable';
+    case 'auth/operation-not-allowed':
+      return 'provider_not_enabled';
+    case 'auth/unauthorized-continue-uri':
+    case 'auth/invalid-continue-uri':
+    case 'auth/missing-continue-uri':
+      return 'unauthorized_domain';
+    default:
+      return 'auth_error';
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -95,42 +107,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<PendingVerification | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const checkSeq = useRef(0);
 
-  const check = useCallback(async () => {
+  const syncWithServer = useCallback(async (fbUser: FirebaseUser) => {
+    const seq = ++checkSeq.current;
     setStatus('loading');
     setError(null);
     try {
+      const token = await fbUser.getIdToken();
       const res = await fetch(API_URL, {
-        headers: { Accept: 'application/json' },
-        credentials: 'same-origin',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        setUser(null);
-        setStatus('ready');
-        return;
-      }
-      if (res.status === 503) {
-        setUser(null);
-        setError('database_not_configured');
-        setStatus('error');
-        return;
-      }
-      if (!res.ok) {
-        setUser(null);
-        setError('sync_unavailable');
-        setStatus('error');
-        return;
-      }
-      let payload: unknown;
+      if (seq !== checkSeq.current) return;
+
+      let payload: unknown = null;
       try {
         payload = await res.json();
       } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        const code = (payload as { error?: unknown } | null)?.error;
         setUser(null);
-        setError('sync_unavailable');
+        if (res.status === 503 && (code === 'firebase_not_configured' || code === 'database_not_configured')) {
+          setError(String(code));
+        } else if (res.status === 503) {
+          setError('auth_unavailable');
+        } else if (res.status === 401 || res.status === 403) {
+          setError('unauthenticated');
+        } else {
+          setError('sync_unavailable');
+        }
         setStatus('error');
         return;
       }
+
       const parsed = parseUser((payload as { user?: unknown } | null)?.user);
       if (!parsed) {
         setUser(null);
@@ -142,80 +157,212 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null);
       setStatus('ready');
     } catch {
+      if (seq !== checkSeq.current) return;
       setUser(null);
       setError('sync_unavailable');
       setStatus('error');
     }
   }, []);
 
+  const handleAuthState = useCallback(
+    async (fbUser: FirebaseUser | null) => {
+      if (!fbUser) {
+        checkSeq.current += 1;
+        setUser(null);
+        setPendingVerification(null);
+        setVerificationError(null);
+        setError(null);
+        setStatus('ready');
+        return;
+      }
+
+      if (!fbUser.emailVerified) {
+        checkSeq.current += 1;
+        setUser(null);
+        setError(null);
+        setPendingVerification({ email: fbUser.email ?? '' });
+        setStatus('ready');
+        return;
+      }
+
+      setPendingVerification(null);
+      setVerificationError(null);
+      await syncWithServer(fbUser);
+    },
+    [syncWithServer],
+  );
+
   useEffect(() => {
-    void check();
-  }, [check]);
+    const auth = getFirebaseAuth();
+    if (!isFirebaseConfigured || !auth) {
+      setUser(null);
+      setError('firebase_not_configured');
+      setStatus('error');
+      return;
+    }
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      void handleAuthState(fbUser);
+    });
+    return unsubscribe;
+  }, [handleAuthState]);
+
+  // Pendant l'attente de vérification, on recharge l'utilisateur au retour sur l'onglet.
+  useEffect(() => {
+    if (!pendingVerification) return;
+    const refresh = async () => {
+      const current = getFirebaseAuth()?.currentUser;
+      if (!current) return;
+      try {
+        if (!current.emailVerified) await current.reload();
+        if (current.emailVerified) {
+          await handleAuthState(current);
+        }
+      } catch {
+        // Jeton expiré ou réseau indisponible : l'utilisateur peut réessayer manuellement.
+      }
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 5000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(timer);
+    };
+  }, [pendingVerification, handleAuthState]);
+
+  const sendVerificationEmail = useCallback(async (fbUser: FirebaseUser): Promise<string | null> => {
+    try {
+      await sendEmailVerification(fbUser, actionCodeSettings());
+      setVerificationError(null);
+      return null;
+    } catch (error) {
+      const code = mapFirebaseError(error);
+      setVerificationError(code);
+      return code;
+    }
+  }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<string | null> => {
-    const result = await postAuth({ action: 'login', email, password });
-    if (result.error || !result.user) return result.error ?? 'sync_unavailable';
-    setUser(result.user);
-    setError(null);
-    setStatus('ready');
-    return null;
+    const auth = getFirebaseAuth();
+    if (!auth) return 'firebase_not_configured';
+    try {
+      await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+      return null;
+    } catch (error) {
+      return mapFirebaseError(error);
+    }
   }, []);
 
   const register = useCallback(
     async (name: string, email: string, password: string): Promise<string | null> => {
-      const result = await postAuth({ action: 'register', name, email, password });
-      if (result.error || !result.user) return result.error ?? 'sync_unavailable';
-      setUser(result.user);
-      setError(null);
-      setStatus('ready');
-      return null;
+      const auth = getFirebaseAuth();
+      if (!auth) return 'firebase_not_configured';
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+        const cleanName = name.trim().replace(/\s+/g, ' ').slice(0, 60);
+        if (cleanName) await updateProfile(cred.user, { displayName: cleanName });
+        return await sendVerificationEmail(cred.user);
+      } catch (error) {
+        return mapFirebaseError(error);
+      }
     },
-    [],
+    [sendVerificationEmail],
   );
 
   const requestPasswordReset = useCallback(async (email: string): Promise<string | null> => {
-    const result = await postAuthRaw({ action: 'request-password-reset', email });
-    return result.error ?? null;
+    const auth = getFirebaseAuth();
+    if (!auth) return 'firebase_not_configured';
+    try {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase(), actionCodeSettings());
+      return null;
+    } catch (error) {
+      const code = mapFirebaseError(error);
+      // Ne pas révéler si l'adresse correspond à un compte existant.
+      if (code === 'invalid_credentials') return null;
+      return code;
+    }
   }, []);
 
-  const resetPassword = useCallback(async (token: string, password: string): Promise<string | null> => {
-    const result = await postAuth({ action: 'reset-password', token, password });
-    if (result.error || !result.user) return result.error ?? 'sync_unavailable';
-    setUser(result.user);
-    setError(null);
-    setStatus('ready');
-    return null;
-  }, []);
+  const resendVerification = useCallback(async (): Promise<string | null> => {
+    const current = getFirebaseAuth()?.currentUser;
+    if (!current) return 'unauthenticated';
+    return sendVerificationEmail(current);
+  }, [sendVerificationEmail]);
+
+  const checkVerification = useCallback(async (): Promise<boolean> => {
+    const current = getFirebaseAuth()?.currentUser;
+    if (!current) return false;
+    try {
+      await current.reload();
+    } catch {
+      return false;
+    }
+    if (!current.emailVerified) return false;
+    await handleAuthState(current);
+    return true;
+  }, [handleAuthState]);
 
   const logout = useCallback(async () => {
+    const auth = getFirebaseAuth();
     try {
-      await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ action: 'logout' }),
-      });
+      if (auth) await signOut(auth);
     } catch {
-      // La session locale est effacée même si le serveur ne répond pas.
+      // La session locale est effacée même si Firebase ne répond pas.
     }
+    checkSeq.current += 1;
     setUser(null);
+    setPendingVerification(null);
+    setVerificationError(null);
     setError(null);
     setStatus('ready');
   }, []);
+
+  const retry = useCallback(() => {
+    const auth = getFirebaseAuth();
+    if (!isFirebaseConfigured || !auth) {
+      setError('firebase_not_configured');
+      setStatus('error');
+      return;
+    }
+    const current = auth.currentUser;
+    if (current) {
+      void handleAuthState(current);
+    } else {
+      setError(null);
+      setStatus('ready');
+    }
+  }, [handleAuthState]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       status,
       error,
+      pendingVerification,
+      verificationError,
       login,
       register,
       requestPasswordReset,
-      resetPassword,
+      resendVerification,
+      checkVerification,
       logout,
-      retry: () => void check(),
+      retry,
     }),
-    [user, status, error, login, register, requestPasswordReset, resetPassword, logout, check],
+    [
+      user,
+      status,
+      error,
+      pendingVerification,
+      verificationError,
+      login,
+      register,
+      requestPasswordReset,
+      resendVerification,
+      checkVerification,
+      logout,
+      retry,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

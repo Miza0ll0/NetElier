@@ -17,7 +17,7 @@ Chaque personne crée un compte pour conserver sa progression (labs, leçons, ti
 | | |
 |---|---|
 | **Type** | Application web (React + Vite + TypeScript) |
-| **Comptes** | E-mail + mot de passe, session par cookie |
+| **Comptes** | E-mail + mot de passe (Firebase Authentication), e-mail vérifié à l'inscription |
 | **Base de données** | Postgres (Neon) via les fonctions Netlify |
 | **Hébergement** | Netlify (site + fonctions serverless) |
 | **Prix** | 100 % gratuit |
@@ -63,8 +63,9 @@ Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticke
 
 ### Comptes et progression
 
-- **Écran de connexion obligatoire** avant d'entrer dans le site : se connecter ou créer un compte (nom, e-mail, mot de passe de 8 caractères minimum).
-- **Mot de passe oublié** : depuis l'écran de connexion, un lien de réinitialisation à usage unique, valable 60 minutes, est envoyé par e-mail. Le nouveau mot de passe ferme aussi les sessions ouvertes ailleurs.
+- **Écran de connexion obligatoire** avant d'entrer dans le site : se connecter ou créer un compte (nom, e-mail, mot de passe de 8 caractères minimum). Les comptes sont gérés par **Firebase Authentication** : aucun mot de passe n'est stocké dans la base du site.
+- **Vérification de l'e-mail** : à la création du compte, un lien de vérification à usage unique est envoyé par e-mail. Le site reste sur l'écran « Vérifiez votre e-mail » tant que l'adresse n'est pas vérifiée, avec un bouton pour renvoyer l'e-mail et un bouton « J'ai vérifié mon e-mail ». Le lien Firebase expire au bout de 3 jours (durée par défaut, non réglable).
+- **Mot de passe oublié** : depuis l'écran de connexion, un lien à usage unique, valable 1 heure, est envoyé par e-mail. Le nouveau mot de passe se choisit sur la page sécurisée de Firebase, puis on revient sur le site.
 - **Progression liée au compte** : chaque utilisateur retrouve ses labs, leçons, tickets, salles, scores et série sur tout appareil. Enregistrement automatique 1,2 s après chaque modification, avec cache local et bouton « Synchroniser maintenant ».
 - **Page « Utilisateurs » (admin)** : visible seulement pour les administrateurs. Liste des comptes avec nom, e-mail, rôle, date d'inscription, dernière connexion, nombre de labs, leçons, tickets et salles terminés, et date de dernière mise à jour de la progression.
 
@@ -77,7 +78,7 @@ Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticke
 | Frontend | React 19, TypeScript, Vite 8, React Router 7, lucide-react, polices Inter / Space Grotesk / JetBrains Mono |
 | Backend | Fonctions Netlify (`netlify/functions`, format Web Request/Response) |
 | Base de données | Postgres Neon via `@neondatabase/serverless` |
-| Sécurité | Mots de passe hachés en scrypt, jetons de session aléatoires stockés hachés (SHA-256), cookie `HttpOnly; Secure; SameSite=Lax` valable 30 jours |
+| Authentification | Firebase Authentication (mots de passe gérés par Google, vérification d'e-mail, mot de passe oublié) ; le serveur vérifie le jeton Firebase (RS256, clés publiques Google) |
 | Hébergement | Netlify (build `npm run build`, dossier `dist`) |
 
 ## Démarrage local
@@ -101,14 +102,30 @@ Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche 
 |---|---|---|
 | `DATABASE_URL` | Oui | Chaîne de connexion Postgres Neon (ou `NETLIFY_DB_URL` / `NETLIFY_DATABASE_URL` en secours) |
 | `ADMIN_EMAIL` | Non | E-mail promu automatiquement administrateur |
-| `RESEND_API_KEY` | Non | Clé API Resend pour envoyer les e-mails de réinitialisation (sans elle, le lien « Mot de passe oublié » répond `email_not_configured`) |
-| `MAIL_FROM` | Non | Expéditeur des e-mails, ex. `Netelier <no-reply@votredomaine.fr>` (domaine à vérifier chez Resend) |
+| `VITE_FIREBASE_API_KEY` | Oui | Clé API web Firebase (visible dans le navigateur, ce n'est pas un secret) |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Oui | Domaine d'authentification Firebase, ex. `mon-projet.firebaseapp.com` |
+| `VITE_FIREBASE_PROJECT_ID` | Oui | Identifiant du projet Firebase ; sert aussi au serveur pour vérifier les jetons |
+| `VITE_FIREBASE_APP_ID` | Oui | Identifiant de l'application web Firebase |
+| `FIREBASE_PROJECT_ID` | Non | Remplace `VITE_FIREBASE_PROJECT_ID` côté serveur si vous préférez une variable distincte |
 
-Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables (`users`, `sessions`, `user_progress`, `password_resets`) sont créées automatiquement au premier appel.
+Les variables `VITE_*` sont intégrées au site au moment du build : après les avoir ajoutées ou modifiées dans Netlify, **relancez un déploiement**. Les quatre valeurs se trouvent dans la console Firebase (Paramètres du projet → Vos apps → application Web).
+
+Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables `users` (avec la colonne `firebase_uid`) et `user_progress` sont créées ou migrées automatiquement au premier appel. Les anciennes tables `sessions` et `password_resets` ne sont plus utilisées.
 
 Le **premier compte créé** sur le site devient administrateur. Si `ADMIN_EMAIL` est défini, ce compte devient aussi administrateur à la connexion.
 
 > Ne mettez jamais la chaîne de connexion dans le dépôt : uniquement dans les variables Netlify.
+
+### Configurer Firebase (une seule fois)
+
+1. Ouvrir [console.firebase.google.com](https://console.firebase.google.com) → **Ajouter un projet** (Google Analytics n'est pas nécessaire).
+2. **Build → Authentication → Commencer**, puis onglet **Sign-in method** → activer **E-mail/Mot de passe** → Enregistrer.
+3. Onglet **Settings → Authorized domains** → **Add domain** : ajouter le domaine Netlify du site (`VOTRE-SITE.netlify.app`). Garder `localhost` pour le développement local.
+4. **Paramètres du projet** (roue dentée) → **Général** → **Vos apps** → icône Web `</>` → enregistrer l'application « Netelier » → copier `apiKey`, `authDomain`, `projectId` et `appId` dans les variables Netlify ci-dessus.
+5. Facultatif : **Authentication → Templates** pour changer l'objet ou le texte des e-mails. L'expéditeur par défaut est `noreply@VOTRE-PROJET.firebaseapp.com` ; aucun domaine n'est à acheter ni à vérifier.
+6. Relancer le déploiement Netlify.
+
+Aucune clé privée ni fichier de compte de service n'est nécessaire : le serveur vérifie les jetons Firebase avec les clés publiques de Google et l'identifiant du projet. Les liens des e-mails (vérification, mot de passe oublié) passent par la page hébergée de Firebase puis renvoient sur le site.
 
 ## Déploiement Netlify
 
@@ -120,7 +137,7 @@ Le dépôt contient déjà `netlify.toml` :
 - redirection `/api/*` vers `/.netlify/functions/:splat`
 - redirection `/*` vers `/index.html` (application monopage)
 
-Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, puis créez le premier compte.
+Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL` et les quatre variables `VITE_FIREBASE_*`, déployez, puis créez le premier compte.
 
 ### Vérifier que la base répond
 
@@ -139,12 +156,12 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 ├── netlify.toml
 ├── netlify/
 │   ├── functions/          # API : auth, admin-users, progress
-│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (scrypt, sessions), mail.mjs (Resend)
+│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (comptes liés à Firebase), firebase.mjs (vérification des jetons)
 ├── src/
 │   ├── App.tsx             # Routes et portail de connexion
 │   ├── main.tsx            # AuthProvider + ProgressProvider + Router
 │   ├── types.ts            # Types réseau, labos, tickets, CLI
-│   ├── lib/                # cli.ts, network.ts, cyber.ts, subnet.ts, auth.tsx, progress.tsx
+│   ├── lib/                # cli.ts, network.ts, cyber.ts, subnet.ts, auth.tsx, firebase.ts, progress.tsx
 │   ├── components/         # Layout, Terminal, Topology, Workbench, CyberConsole, etc.
 │   ├── pages/              # Accueil, Cours, Labs, Dépannage, Cyber, Linux, Parcours, Admin…
 │   ├── data/               # Contenu pédagogique (cours, labs, salles, tickets, quiz)
@@ -158,7 +175,6 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 | Route | Page |
 |---|---|
 | `/` | Accueil (ou connexion si visiteur) |
-| `/reinitialiser-mot-de-passe?token=…` | Nouveau mot de passe (lien reçu par e-mail) |
 | `/cours` et `/cours/:lessonId` | Les 4 écoles et une leçon |
 | `/laboratoires` et `/laboratoires/:labId` | Liste des labs et espace de travail |
 | `/depannage` et `/depannage/:ticketId` | Tickets et espace de travail |
@@ -176,11 +192,12 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `GET` | `/api/auth` | Utilisateur connecté ou `401 unauthenticated` |
-| `POST` | `/api/auth` | `action: register`, `login`, `logout`, `request-password-reset` ou `reset-password` |
+| `GET` | `/api/auth` | Profil de l'utilisateur connecté (crée ou met à jour le compte Neon au besoin) ou `401 unauthenticated` |
 | `GET` | `/api/admin-users` | Liste des comptes et statistiques (admin) |
 | `GET` | `/api/progress` | Progression de l'utilisateur connecté |
 | `PUT` | `/api/progress` | Enregistre la progression de l'utilisateur connecté |
+
+Toutes les routes `/api/*` attendent l'en-tête `Authorization: Bearer <jeton Firebase>` (ajouté automatiquement par `authFetch` dans `src/lib/firebase.ts`). L'inscription, la connexion, la déconnexion, la vérification d'e-mail et le mot de passe oublié se font directement avec le SDK Firebase côté navigateur.
 
 ## Licence et esprit
 

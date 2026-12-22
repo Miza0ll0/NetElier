@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from './auth';
+import { authFetch } from './firebase';
 
 const STORAGE_PREFIX = 'netelier:progress:v2:';
 const API_URL = '/api/progress';
@@ -149,9 +150,8 @@ async function errorCodeFromResponse(res: Response): Promise<string> {
 }
 
 async function fetchRemote(): Promise<ProgressState | null> {
-  const res = await fetch(API_URL, {
+  const res = await authFetch(API_URL, {
     headers: { Accept: 'application/json' },
-    credentials: 'same-origin',
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(await errorCodeFromResponse(res));
@@ -166,10 +166,9 @@ async function fetchRemote(): Promise<ProgressState | null> {
 }
 
 async function pushRemote(state: ProgressState): Promise<void> {
-  const res = await fetch(API_URL, {
+  const res = await authFetch(API_URL, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    credentials: 'same-origin',
     body: JSON.stringify({ progress: state }),
   });
   if (!res.ok) throw new Error(await errorCodeFromResponse(res));

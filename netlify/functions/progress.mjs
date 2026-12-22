@@ -1,5 +1,5 @@
 import { ensureSchema, getSql, isPlainObject, json } from '../lib/db.mjs';
-import { getSession } from '../lib/auth.mjs';
+import { authenticate } from '../lib/auth.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -12,9 +12,9 @@ export default async function handler(request) {
   try {
     await ensureSchema(sql);
 
-    const session = await getSession(sql, request);
-    if (!session) return json({ error: 'unauthenticated' }, 401);
-    const userId = session.user.id;
+    const auth = await authenticate(sql, request);
+    if (auth.error) return json({ error: auth.error }, auth.status);
+    const userId = auth.user.id;
 
     if (method === 'GET') {
       const rows = await sql`
