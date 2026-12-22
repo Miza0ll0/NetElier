@@ -21,6 +21,7 @@ import AuthPage from './pages/AuthPage';
 import Profile from './pages/Profile';
 import Leaderboard from './pages/Leaderboard';
 import VerifyEmailPage from './pages/VerifyEmailPage';
+import AuthActionPage from './pages/AuthActionPage';
 import Admin from './pages/Admin';
 import { useAuth } from './lib/auth';
 
@@ -114,6 +115,7 @@ export default function App() {
   if (pendingVerification) {
     return (
       <Routes>
+        <Route path="/auth-action" element={<AuthActionPage />} />
         <Route path="*" element={<VerifyEmailPage />} />
       </Routes>
     );
@@ -121,6 +123,7 @@ export default function App() {
   if (!user) {
     return (
       <Routes>
+        <Route path="/auth-action" element={<AuthActionPage />} />
         <Route path="*" element={<AuthPage />} />
       </Routes>
     );
@@ -128,6 +131,7 @@ export default function App() {
 
   return (
     <Routes>
+      <Route path="/auth-action" element={<AuthActionPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/laboratoires" element={<Labs />} />
