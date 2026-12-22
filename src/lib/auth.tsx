@@ -12,13 +12,10 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
-  sendEmailVerification,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
-  type ActionCodeSettings,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { getFirebaseAuth, isFirebaseConfigured } from './firebase';
@@ -67,13 +64,6 @@ function parseUser(value: unknown): AuthUser | null {
     email: raw.email,
     isAdmin: Boolean(raw.isAdmin),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
-  };
-}
-
-function actionCodeSettings(): ActionCodeSettings {
-  return {
-    url: `${window.location.origin}/auth-action`,
-    handleCodeInApp: false,
   };
 }
 
@@ -249,14 +239,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [pendingVerification, handleAuthState]);
 
   const sendVerificationEmail = useCallback(async (fbUser: FirebaseUser): Promise<string | null> => {
+    if (!fbUser.email) return 'invalid_email';
     try {
-      await sendEmailVerification(fbUser, actionCodeSettings());
+      const response = await fetch('/api/send-auth-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: fbUser.email, type: 'verify' }),
+      });
+      if (!response.ok) {
+        let code = 'server_error';
+        try {
+          const data = (await response.json()) as { error?: unknown };
+          if (typeof data?.error === 'string') code = data.error;
+        } catch {
+          // La réponse n'est pas du JSON : on garde l'erreur générique.
+        }
+        setVerificationError(code);
+        return code;
+      }
       setVerificationError(null);
       return null;
-    } catch (error) {
-      const code = mapFirebaseError(error);
-      setVerificationError(code);
-      return code;
+    } catch {
+      setVerificationError('sync_unavailable');
+      return 'sync_unavailable';
     }
   }, []);
 
@@ -317,16 +322,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const requestPasswordReset = useCallback(async (email: string): Promise<string | null> => {
-    const auth = getFirebaseAuth();
-    if (!auth) return 'firebase_not_configured';
+    const normalizedEmail = email.trim().toLowerCase();
     try {
-      await sendPasswordResetEmail(auth, email.trim().toLowerCase(), actionCodeSettings());
+      const response = await fetch('/api/send-auth-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, type: 'reset' }),
+      });
+      if (!response.ok) {
+        let code = 'server_error';
+        try {
+          const data = (await response.json()) as { error?: unknown };
+          if (typeof data?.error === 'string') code = data.error;
+        } catch {
+          // La réponse n'est pas du JSON : on garde l'erreur générique.
+        }
+        return code;
+      }
       return null;
-    } catch (error) {
-      const code = mapFirebaseError(error);
-      // Ne pas révéler si l'adresse correspond à un compte existant.
-      if (code === 'invalid_credentials') return null;
-      return code;
+    } catch {
+      return 'sync_unavailable';
     }
   }, []);
 
