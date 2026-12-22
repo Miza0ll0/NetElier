@@ -24,6 +24,8 @@ interface AuthContextValue {
   error: string | null;
   login: (email: string, password: string) => Promise<string | null>;
   register: (name: string, email: string, password: string) => Promise<string | null>;
+  requestPasswordReset: (email: string) => Promise<string | null>;
+  resetPassword: (token: string, password: string) => Promise<string | null>;
   logout: () => Promise<void>;
   retry: () => void;
 }
@@ -45,7 +47,10 @@ function parseUser(value: unknown): AuthUser | null {
   };
 }
 
-async function postAuth(body: Record<string, string>): Promise<{ user?: AuthUser; error?: string }> {
+async function postAuthRaw(body: Record<string, string>): Promise<{
+  data?: { user?: unknown; ok?: unknown; error?: unknown };
+  error?: string;
+}> {
   try {
     const res = await fetch(API_URL, {
       method: 'POST',
@@ -59,7 +64,7 @@ async function postAuth(body: Record<string, string>): Promise<{ user?: AuthUser
     } catch {
       return { error: res.status === 503 ? 'database_not_configured' : 'sync_unavailable' };
     }
-    const data = (payload ?? {}) as { user?: unknown; error?: unknown };
+    const data = (payload ?? {}) as { user?: unknown; ok?: unknown; error?: unknown };
     if (!res.ok) {
       return {
         error:
@@ -70,12 +75,18 @@ async function postAuth(body: Record<string, string>): Promise<{ user?: AuthUser
               : 'sync_unavailable',
       };
     }
-    const user = parseUser(data.user);
-    if (!user) return { error: 'sync_unavailable' };
-    return { user };
+    return { data };
   } catch {
     return { error: 'sync_unavailable' };
   }
+}
+
+async function postAuth(body: Record<string, string>): Promise<{ user?: AuthUser; error?: string }> {
+  const result = await postAuthRaw(body);
+  if (result.error || !result.data) return { error: result.error ?? 'sync_unavailable' };
+  const user = parseUser(result.data.user);
+  if (!user) return { error: 'sync_unavailable' };
+  return { user };
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -162,6 +173,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const requestPasswordReset = useCallback(async (email: string): Promise<string | null> => {
+    const result = await postAuthRaw({ action: 'request-password-reset', email });
+    return result.error ?? null;
+  }, []);
+
+  const resetPassword = useCallback(async (token: string, password: string): Promise<string | null> => {
+    const result = await postAuth({ action: 'reset-password', token, password });
+    if (result.error || !result.user) return result.error ?? 'sync_unavailable';
+    setUser(result.user);
+    setError(null);
+    setStatus('ready');
+    return null;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await fetch(API_URL, {
@@ -179,8 +204,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, error, login, register, logout, retry: () => void check() }),
-    [user, status, error, login, register, logout, check],
+    () => ({
+      user,
+      status,
+      error,
+      login,
+      register,
+      requestPasswordReset,
+      resetPassword,
+      logout,
+      retry: () => void check(),
+    }),
+    [user, status, error, login, register, requestPasswordReset, resetPassword, logout, check],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

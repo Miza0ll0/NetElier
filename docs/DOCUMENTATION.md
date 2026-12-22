@@ -36,11 +36,12 @@ Netelier est une application monopage (SPA) React. Tout le contenu pédagogique 
 │  ├── admin-users.mjs : GET       /api/admin-users           │
 │  └── progress.mjs    : GET/PUT   /api/progress              │
 │        └── lib/db.mjs  (Neon, schéma auto)                  │
-│        └── lib/auth.mjs (scrypt, sessions, cookie)          │
+│        └── lib/auth.mjs (scrypt, sessions, cookie, resets)  │
+│        └── lib/mail.mjs (envoi d'e-mails via Resend)        │
 └───────────────┬────────────────────────────────────────────┘
                 │ @neondatabase/serverless (HTTPS)
 ┌───────────────▼──────────────── Neon Postgres ─────────────┐
-│  users · sessions · user_progress                          │
+│  users · sessions · user_progress · password_resets        │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -58,6 +59,8 @@ Points clés :
 ### 2.1 Connexion et création de compte (`AuthPage.tsx`)
 
 - Affichée avant tout le contenu aux visiteurs non connectés (`App.tsx`).
+- **Mot de passe oublié** : le lien « Mot de passe oublié ? » ouvre un formulaire à e-mail. Le serveur crée un jeton aléatoire (64 caractères hexadécimaux), stocke son empreinte SHA-256 dans `password_resets` avec une expiration de 60 minutes, puis envoie par e-mail (Resend) un lien vers `/reinitialiser-mot-de-passe?token=…`. Un nouveau jeton n'est possible que 60 secondes après le précédent. La réponse est toujours « envoyé » même si l'e-mail est inconnu (pas de révélation des comptes).
+- **Nouveau mot de passe** (`ResetPasswordPage.tsx`) : formulaire mot de passe + confirmation. Le jeton est vérifié (empreinte, expiration), le mot de passe est haché en scrypt, tous les jetons du compte et toutes ses sessions sont supprimés, puis une nouvelle session est ouverte et l'utilisateur arrive sur l'accueil. Un jeton expiré, déjà utilisé ou inconnu renvoie `invalid_token`.
 - Deux onglets : **Se connecter** et **Créer un compte**.
 - Champs : nom affiché (2 à 60 caractères), e-mail (format vérifié, 254 caractères max), mot de passe (8 caractères minimum, 200 max).
 - Messages d'erreur en français : e-mail ou mot de passe incorrect, compte déjà existant, mot de passe trop court, e-mail invalide, nom trop court, base non configurée, serveur injoignable.
@@ -360,8 +363,10 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   - `publicUser(row)` extrait les champs publics (`id`, `name`, `email`, `isAdmin`, `createdAt`) ;
   - `adminEmailFromEnv()` lit `ADMIN_EMAIL` en minuscules ;
   - `readJson(request, maxBytes)` lit et valide un corps JSON ;
-  - `createSession(sql, userId)`, `destroySession(sql, request)`, `getSession(sql, request)`.
-- `netlify/functions/auth.mjs` : `GET` renvoie l'utilisateur de la session ou `401` ; `POST` traite `action: register | login | logout`.
+  - `createSession(sql, userId)`, `destroySession(sql, request)`, `getSession(sql, request)` ;
+  - `createPasswordReset(sql, userId)` crée un jeton de réinitialisation à usage unique (SHA-256, 60 minutes) et supprime les anciens jetons du compte ; `PASSWORD_RESET_TTL_MINUTES` = 60 ; `passwordResetMinIntervalSeconds()` = 60.
+- `netlify/lib/mail.mjs` : `isMailConfigured()` vérifie `RESEND_API_KEY` et `MAIL_FROM` ; `sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes })` envoie l'e-mail via l'API HTTP Resend (`https://api.resend.com/emails`).
+- `netlify/functions/auth.mjs` : `GET` renvoie l'utilisateur de la session ou `401` ; `POST` traite `action: register | login | logout | request-password-reset | reset-password`.
 - `netlify/functions/admin-users.mjs` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` (comptage des clés dans les objets de progression). Les comptes sont triés par date d'inscription.
 - `netlify/functions/progress.mjs` : `GET` renvoie `{ progress, updatedAt }` (ou `progress: null`) ; `PUT` valide l'objet et fait un `INSERT ... ON CONFLICT (user_id) DO UPDATE`.
 
@@ -412,7 +417,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 
 | Fichier | Fonctions / éléments exportés | Rôle |
 |---|---|---|
-| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Session côté client : `user`, `status`, `error`, `login`, `register`, `logout`, `retry`. Au démarrage, `GET /api/auth` ; `401` = visiteur, `503` = base non configurée, autre erreur = serveur injoignable. |
+| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Session côté client : `user`, `status`, `error`, `login`, `register`, `requestPasswordReset`, `resetPassword`, `logout`, `retry`. Au démarrage, `GET /api/auth` ; `401` = visiteur, `503` = base non configurée, autre erreur = serveur injoignable. |
 | `src/lib/progress.tsx` | `ProgressProvider`, `useProgress` | Progression, fusion, cache local, enregistrement différé, statut de sauvegarde. |
 
 ### 8.2 Frontend — simulateurs
@@ -478,6 +483,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `/simulateur` | Simulateur libre | Connecté |
 | `/constructeur` | Constructeur réseau (option `?scenario=ecole\|pme\|agence`) | Connecté |
 | `/rangs` | Rangs et défis de la semaine | Connecté |
+| `/reinitialiser-mot-de-passe?token=…` | Choix d'un nouveau mot de passe | Visiteur (lien reçu par e-mail) |
 | `/entrainement/sous-reseaux` | Atelier sous-réseaux | Connecté |
 | `/entrainement/quiz-cli` | Quiz CLI | Connecté |
 | `/admin` | Utilisateurs | Admin uniquement |
@@ -490,6 +496,8 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `POST` | `/api/auth` | `{ action: "register", name, email, password }` | `201 { user }` + cookie |
 | `POST` | `/api/auth` | `{ action: "login", email, password }` | `200 { user }` + cookie |
 | `POST` | `/api/auth` | `{ action: "logout" }` | `200 { ok: true }` + cookie effacé |
+| `POST` | `/api/auth` | `{ action: "request-password-reset", email }` | `200 { ok: true }` (toujours, compte existant ou non) ; `503 email_not_configured` ; `502 email_send_failed` |
+| `POST` | `/api/auth` | `{ action: "reset-password", token, password }` | `200 { user }` + cookie ; `400 invalid_token` ou `weak_password` |
 | `GET` | `/api/admin-users` | — | `200 { users: [...] }` (admin) |
 | `GET` | `/api/progress` | — | `200 { progress, updatedAt }` |
 | `PUT` | `/api/progress` | `{ progress: {...} }` | `200 { saved: true, updatedAt }` |
@@ -506,6 +514,9 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `weak_password` | 400 | Moins de 8 caractères |
 | `email_taken` | 409 | E-mail déjà inscrit |
 | `invalid_credentials` | 401 | E-mail ou mot de passe incorrect |
+| `invalid_token` | 400 | Jeton de réinitialisation inconnu, expiré ou déjà utilisé |
+| `email_not_configured` | 503 | `RESEND_API_KEY` ou `MAIL_FROM` absent |
+| `email_send_failed` | 502 | Échec de l'envoi chez Resend |
 | `invalid_action` | 400 | Action d'authentification inconnue |
 | `invalid_json` | 400 | Corps JSON illisible |
 | `payload_too_large` | 413 | Corps trop volumineux |
@@ -550,7 +561,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   status = 200
 ```
 
-Variables : `DATABASE_URL` (obligatoire) et `ADMIN_EMAIL` (facultative).
+Variables : `DATABASE_URL` (obligatoire), `ADMIN_EMAIL` (facultative), `RESEND_API_KEY` et `MAIL_FROM` (facultatives, pour la réinitialisation de mot de passe).
 
 Étapes :
 
@@ -584,6 +595,8 @@ Variables : `DATABASE_URL` (obligatoire) et `ADMIN_EMAIL` (facultative).
 | `invalid_credentials` avec un compte créé à la main dans Neon | `password_hash` absent ou au mauvais format | Créer le compte via l'inscription du site ; mettre `is_admin = TRUE` dans Neon si besoin |
 | Compte non admin | Il ne s'agit pas du premier compte et son e-mail n'est pas `ADMIN_EMAIL` | `UPDATE users SET is_admin = TRUE WHERE email = '…';` |
 | Progression non enregistrée | Session expirée ou base injoignable | Se reconnecter, vérifier `/api/auth`, bouton « Synchroniser maintenant » |
+| « Mot de passe oublié » répond `email_not_configured` | `RESEND_API_KEY` ou `MAIL_FROM` absent dans Netlify | Ajouter les deux variables et redéployer |
+| E-mail de réinitialisation non reçu | Domaine non vérifié chez Resend, ou message en spam | Vérifier le domaine chez Resend, `MAIL_FROM`, puis regarder le dossier spam ; le lien expire au bout de 60 minutes |
 | Le terminal ne répond pas à une commande | Commande hors du mode courant ou faute de frappe | Taper `?`, ouvrir **Actions**, ou vérifier le mode dans l'invite |
 
 ---
@@ -594,4 +607,5 @@ Variables : `DATABASE_URL` (obligatoire) et `ADMIN_EMAIL` (facultative).
 - **Ancienne table `progress`** : conservée dans les bases existantes, plus lue ni écrite.
 - **Sauvegarde d'état des labs** : la configuration en cours et les sessions terminal sont stockées par navigateur (non synchronisées entre appareils) ; seuls les résultats (labs terminés, objectifs, scores…) sont liés au compte.
 - **Simulation** : les réseaux, serveurs et services sont virtuels ; aucune commande n'est exécutée sur une vraie machine.
-- **Pas de récupération de mot de passe** : à ce jour, l'administrateur peut supprimer/recréer un compte dans Neon si nécessaire.
+- **Réinitialisation de mot de passe** : disponible seulement si `RESEND_API_KEY` et `MAIL_FROM` sont configurés dans Netlify (service Resend).
+- **Pas de vérification d'e-mail à l'inscription** : le compte est actif dès sa création.

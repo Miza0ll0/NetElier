@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { AlertTriangle, LogIn, UserPlus, UserRound } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  LogIn,
+  Mail,
+  UserPlus,
+  UserRound,
+} from 'lucide-react';
 import { LogoMark } from '../components/Logo';
 import { useAuth } from '../lib/auth';
 
@@ -13,22 +21,29 @@ const ERROR_MESSAGES: Record<string, string> = {
     "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Netlify, puis redéployez le site.",
   sync_unavailable: 'Connexion au serveur impossible pour le moment. Réessayez dans un instant.',
   server_error: 'Le serveur a rencontré une erreur. Réessayez dans un instant.',
+  email_not_configured:
+    "L'envoi d'e-mails n'est pas encore activé sur le site. Contactez l'administrateur.",
+  email_send_failed: "L'envoi de l'e-mail a échoué. Réessayez dans un instant.",
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+type Mode = 'login' | 'register' | 'forgot';
+
 export default function AuthPage() {
-  const { login, register } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { login, register, requestPasswordReset } = useAuth();
+  const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
-  const switchMode = (next: 'login' | 'register') => {
+  const switchMode = (next: Mode) => {
     setMode(next);
     setError(null);
+    setResetSent(false);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -41,6 +56,16 @@ export default function AuthPage() {
       setError('invalid_email');
       return;
     }
+
+    if (mode === 'forgot') {
+      setBusy(true);
+      const code = await requestPasswordReset(trimmedEmail);
+      setBusy(false);
+      if (code) setError(code);
+      else setResetSent(true);
+      return;
+    }
+
     if (mode === 'register' && name.trim().length < 2) {
       setError('invalid_name');
       return;
@@ -78,99 +103,148 @@ export default function AuthPage() {
           </div>
         </div>
 
-        <h1>{mode === 'login' ? 'Connexion à votre espace' : 'Créer votre compte'}</h1>
+        <h1>
+          {mode === 'login'
+            ? 'Connexion à votre espace'
+            : mode === 'register'
+              ? 'Créer votre compte'
+              : 'Mot de passe oublié'}
+        </h1>
         <p className="auth-lede">
           {mode === 'login'
             ? 'Connectez-vous pour retrouver votre progression : labs, leçons, tickets, salles et scores.'
-            : 'Votre compte garde votre progression dans la base de données du site. Le même e-mail suffit pour la retrouver sur un autre appareil.'}
+            : mode === 'register'
+              ? 'Votre compte garde votre progression dans la base de données du site. Le même e-mail suffit pour la retrouver sur un autre appareil.'
+              : 'Entrez l’e-mail de votre compte : nous vous envoyons un lien pour choisir un nouveau mot de passe. Le lien est valable 60 minutes et ne fonctionne qu’une seule fois.'}
         </p>
 
-        <div className="auth-tabs" role="tablist" aria-label="Connexion ou création de compte">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            className={`auth-tab ${mode === 'login' ? 'is-active' : ''}`}
-            onClick={() => switchMode('login')}
-          >
-            Se connecter
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={`auth-tab ${mode === 'register' ? 'is-active' : ''}`}
-            onClick={() => switchMode('register')}
-          >
-            Créer un compte
-          </button>
-        </div>
+        {mode !== 'forgot' && (
+          <div className="auth-tabs" role="tablist" aria-label="Connexion ou création de compte">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={`auth-tab ${mode === 'login' ? 'is-active' : ''}`}
+              onClick={() => switchMode('login')}
+            >
+              Se connecter
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              className={`auth-tab ${mode === 'register' ? 'is-active' : ''}`}
+              onClick={() => switchMode('register')}
+            >
+              Créer un compte
+            </button>
+          </div>
+        )}
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {mode === 'register' && (
+        {mode === 'forgot' && resetSent ? (
+          <div className="auth-form">
+            <div className="auth-success" role="status">
+              <CheckCircle2 size={15} />
+              <span>
+                Si un compte existe avec cet e-mail, un lien de réinitialisation vient d’être
+                envoyé. Ouvrez-le pour choisir un nouveau mot de passe.
+              </span>
+            </div>
+            <button type="button" className="btn btn-primary btn-full" onClick={() => switchMode('login')}>
+              <ArrowLeft size={15} />
+              Retour à la connexion
+            </button>
+          </div>
+        ) : (
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            {mode === 'register' && (
+              <label className="auth-field">
+                <span>Nom affiché</span>
+                <div className="auth-input-wrap">
+                  <UserRound size={15} />
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Ex. Camille Martin"
+                    autoComplete="name"
+                    maxLength={60}
+                  />
+                </div>
+              </label>
+            )}
+
             <label className="auth-field">
-              <span>Nom affiché</span>
+              <span>E-mail</span>
               <div className="auth-input-wrap">
                 <UserRound size={15} />
                 <input
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Ex. Camille Martin"
-                  autoComplete="name"
-                  maxLength={60}
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="vous@exemple.fr"
+                  autoComplete="email"
+                  maxLength={254}
+                  spellCheck={false}
                 />
               </div>
             </label>
-          )}
 
-          <label className="auth-field">
-            <span>E-mail</span>
-            <div className="auth-input-wrap">
-              <UserRound size={15} />
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="vous@exemple.fr"
-                autoComplete="email"
-                maxLength={254}
-                spellCheck={false}
-              />
-            </div>
-          </label>
+            {mode !== 'forgot' && (
+              <label className="auth-field">
+                <span>Mot de passe</span>
+                <div className="auth-input-wrap">
+                  <UserRound size={15} />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder={mode === 'register' ? 'Au moins 8 caractères' : 'Votre mot de passe'}
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    maxLength={200}
+                  />
+                </div>
+              </label>
+            )}
 
-          <label className="auth-field">
-            <span>Mot de passe</span>
-            <div className="auth-input-wrap">
-              <UserRound size={15} />
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder={mode === 'register' ? 'Au moins 8 caractères' : 'Votre mot de passe'}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                maxLength={200}
-              />
-            </div>
-          </label>
+            {mode === 'login' && (
+              <button type="button" className="auth-link" onClick={() => switchMode('forgot')}>
+                Mot de passe oublié ?
+              </button>
+            )}
 
-          {errorText && (
-            <div className="auth-error" role="alert">
-              <AlertTriangle size={14} />
-              <span>{errorText}</span>
-            </div>
-          )}
+            {errorText && (
+              <div className="auth-error" role="alert">
+                <AlertTriangle size={14} />
+                <span>{errorText}</span>
+              </div>
+            )}
 
-          <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
-            {mode === 'register' ? <UserPlus size={15} /> : <LogIn size={15} />}
-            {busy
-              ? 'Veuillez patienter…'
-              : mode === 'register'
-                ? 'Créer mon compte'
-                : 'Se connecter'}
-          </button>
-        </form>
+            <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+              {mode === 'forgot' ? (
+                <Mail size={15} />
+              ) : mode === 'register' ? (
+                <UserPlus size={15} />
+              ) : (
+                <LogIn size={15} />
+              )}
+              {busy
+                ? 'Veuillez patienter…'
+                : mode === 'forgot'
+                  ? 'Envoyer le lien'
+                  : mode === 'register'
+                    ? 'Créer mon compte'
+                    : 'Se connecter'}
+            </button>
+
+            {mode === 'forgot' && (
+              <button type="button" className="btn btn-ghost btn-full" onClick={() => switchMode('login')}>
+                <ArrowLeft size={15} />
+                Retour à la connexion
+              </button>
+            )}
+          </form>
+        )}
       </div>
     </div>
   );

@@ -1,22 +1,38 @@
 import { ensureSchema, getSql, json } from '../lib/db.mjs';
 import {
+  PASSWORD_RESET_TTL_MINUTES,
   SESSION_MAX_AGE,
   adminEmailFromEnv,
   clearSessionCookie,
+  createPasswordReset,
   createSession,
   destroySession,
   getSession,
   hashPassword,
+  hashToken,
+  passwordResetMinIntervalSeconds,
   publicUser,
   readJson,
   sessionCookie,
   verifyPassword,
 } from '../lib/auth.mjs';
+import { isMailConfigured, sendPasswordResetEmail } from '../lib/mail.mjs';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const RESET_TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 
 function normalizeEmail(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function siteOrigin(request) {
+  const configured = (process.env.URL || process.env.DEPLOY_PRIME_URL || '').trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return '';
+  }
 }
 
 export default async function handler(request) {
@@ -110,6 +126,68 @@ export default async function handler(request) {
         200,
         { 'Set-Cookie': sessionCookie(token, SESSION_MAX_AGE) },
       );
+    }
+
+    if (action === 'request-password-reset') {
+      const email = normalizeEmail(payload.email);
+      if (!EMAIL_PATTERN.test(email) || email.length > 254) return json({ error: 'invalid_email' }, 400);
+      if (!isMailConfigured()) return json({ error: 'email_not_configured' }, 503);
+
+      const rows = await sql`SELECT id, name FROM users WHERE email = ${email} LIMIT 1`;
+      if (rows.length > 0) {
+        const userId = rows[0].id;
+        const recent = await sql`
+          SELECT 1 FROM password_resets
+          WHERE user_id = ${userId}
+            AND created_at > NOW() - (${passwordResetMinIntervalSeconds()} * INTERVAL '1 second')
+          LIMIT 1
+        `;
+        if (recent.length === 0) {
+          const token = await createPasswordReset(sql, userId);
+          const origin = siteOrigin(request);
+          const resetUrl = `${origin}/reinitialiser-mot-de-passe?token=${encodeURIComponent(token)}`;
+          const sent = await sendPasswordResetEmail({
+            to: email,
+            name: rows[0].name,
+            resetUrl,
+            expiresMinutes: PASSWORD_RESET_TTL_MINUTES,
+          });
+          if (!sent.ok) {
+            return json({ error: sent.error === 'email_not_configured' ? 'email_not_configured' : 'email_send_failed' }, 502);
+          }
+        }
+      }
+      // Réponse identique que le compte existe ou non, pour ne pas révéler les e-mails inscrits.
+      return json({ ok: true }, 200);
+    }
+
+    if (action === 'reset-password') {
+      const token = typeof payload.token === 'string' ? payload.token.trim() : '';
+      const password = typeof payload.password === 'string' ? payload.password : '';
+      if (!RESET_TOKEN_PATTERN.test(token)) return json({ error: 'invalid_token' }, 400);
+      if (password.length < 8 || password.length > 200) return json({ error: 'weak_password' }, 400);
+
+      const rows = await sql`
+        SELECT user_id FROM password_resets
+        WHERE token_hash = ${hashToken(token)} AND expires_at > NOW()
+        LIMIT 1
+      `;
+      if (rows.length === 0) return json({ error: 'invalid_token' }, 400);
+
+      const userId = rows[0].user_id;
+      await sql`UPDATE users SET password_hash = ${hashPassword(password)} WHERE id = ${userId}`;
+      // Jeton à usage unique : on supprime tous les jetons du compte, et on ferme les sessions ouvertes.
+      await sql`DELETE FROM password_resets WHERE user_id = ${userId}`;
+      await sql`DELETE FROM sessions WHERE user_id = ${userId}`;
+
+      const userRows = await sql`
+        SELECT id, name, email, is_admin, created_at FROM users WHERE id = ${userId} LIMIT 1
+      `;
+      if (userRows.length === 0) return json({ error: 'invalid_token' }, 400);
+
+      const user = publicUser(userRows[0]);
+      const sessionToken = await createSession(sql, userId);
+      return json({ user }, 200, { 'Set-Cookie': sessionCookie(sessionToken, SESSION_MAX_AGE) });
     }
 
     if (action === 'logout') {

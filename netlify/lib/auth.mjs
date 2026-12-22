@@ -2,6 +2,8 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 
 export const SESSION_COOKIE = 'netelier_session';
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
+export const PASSWORD_RESET_TTL_MINUTES = 60;
+const PASSWORD_RESET_MIN_INTERVAL_SECONDS = 60;
 const MAX_BODY_BYTES = 64 * 1024;
 
 export function hashPassword(password) {
@@ -87,6 +89,24 @@ export async function createSession(sql, userId) {
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE * 1000).toISOString();
   await sql`
     INSERT INTO sessions (token_hash, user_id, expires_at)
+    VALUES (${tokenHash}, ${userId}, ${expiresAt}::timestamptz)
+  `;
+  return token;
+}
+
+export function passwordResetMinIntervalSeconds() {
+  return PASSWORD_RESET_MIN_INTERVAL_SECONDS;
+}
+
+/** Crée un jeton de réinitialisation à usage unique, stocké haché, et invalide les anciens jetons du compte. */
+export async function createPasswordReset(sql, userId) {
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = hashToken(token);
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000).toISOString();
+  await sql`DELETE FROM password_resets WHERE user_id = ${userId}`;
+  await sql`DELETE FROM password_resets WHERE expires_at < NOW()`;
+  await sql`
+    INSERT INTO password_resets (token_hash, user_id, expires_at)
     VALUES (${tokenHash}, ${userId}, ${expiresAt}::timestamptz)
   `;
   return token;

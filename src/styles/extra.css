@@ -1550,6 +1550,41 @@
   line-height: 1.6;
 }
 
+.auth-link {
+  align-self: flex-end;
+  margin-top: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+.auth-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid rgba(56, 226, 196, 0.35);
+  border-radius: 10px;
+  background: rgba(56, 226, 196, 0.08);
+  color: #c8fff3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.auth-success svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 .auth-loading {
   align-items: center;
   gap: 10px;

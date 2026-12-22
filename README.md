@@ -64,6 +64,7 @@ Chaque leçon tient en 5 minutes : objectif, actions à faire (lab, salle, ticke
 ### Comptes et progression
 
 - **Écran de connexion obligatoire** avant d'entrer dans le site : se connecter ou créer un compte (nom, e-mail, mot de passe de 8 caractères minimum).
+- **Mot de passe oublié** : depuis l'écran de connexion, un lien de réinitialisation à usage unique, valable 60 minutes, est envoyé par e-mail. Le nouveau mot de passe ferme aussi les sessions ouvertes ailleurs.
 - **Progression liée au compte** : chaque utilisateur retrouve ses labs, leçons, tickets, salles, scores et série sur tout appareil. Enregistrement automatique 1,2 s après chaque modification, avec cache local et bouton « Synchroniser maintenant ».
 - **Page « Utilisateurs » (admin)** : visible seulement pour les administrateurs. Liste des comptes avec nom, e-mail, rôle, date d'inscription, dernière connexion, nombre de labs, leçons, tickets et salles terminés, et date de dernière mise à jour de la progression.
 
@@ -100,8 +101,10 @@ Le serveur Vite ne fournit pas les routes `/api/*` : en local, l'écran affiche 
 |---|---|---|
 | `DATABASE_URL` | Oui | Chaîne de connexion Postgres Neon (ou `NETLIFY_DB_URL` / `NETLIFY_DATABASE_URL` en secours) |
 | `ADMIN_EMAIL` | Non | E-mail promu automatiquement administrateur |
+| `RESEND_API_KEY` | Non | Clé API Resend pour envoyer les e-mails de réinitialisation (sans elle, le lien « Mot de passe oublié » répond `email_not_configured`) |
+| `MAIL_FROM` | Non | Expéditeur des e-mails, ex. `Netelier <no-reply@votredomaine.fr>` (domaine à vérifier chez Resend) |
 
-Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables (`users`, `sessions`, `user_progress`) sont créées automatiquement au premier appel.
+Sans `DATABASE_URL`, les fonctions répondent `503 database_not_configured` et le site affiche un message clair. Les tables (`users`, `sessions`, `user_progress`, `password_resets`) sont créées automatiquement au premier appel.
 
 Le **premier compte créé** sur le site devient administrateur. Si `ADMIN_EMAIL` est défini, ce compte devient aussi administrateur à la connexion.
 
@@ -136,7 +139,7 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 ├── netlify.toml
 ├── netlify/
 │   ├── functions/          # API : auth, admin-users, progress
-│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (scrypt, sessions)
+│   └── lib/                # db.mjs (Neon + schéma), auth.mjs (scrypt, sessions), mail.mjs (Resend)
 ├── src/
 │   ├── App.tsx             # Routes et portail de connexion
 │   ├── main.tsx            # AuthProvider + ProgressProvider + Router
@@ -154,7 +157,8 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 
 | Route | Page |
 |---|---|
-| `/` | Accueil |
+| `/` | Accueil (ou connexion si visiteur) |
+| `/reinitialiser-mot-de-passe?token=…` | Nouveau mot de passe (lien reçu par e-mail) |
 | `/cours` et `/cours/:lessonId` | Les 4 écoles et une leçon |
 | `/laboratoires` et `/laboratoires/:labId` | Liste des labs et espace de travail |
 | `/depannage` et `/depannage/:ticketId` | Tickets et espace de travail |
@@ -173,7 +177,7 @@ Connectez le dépôt GitHub dans Netlify, ajoutez `DATABASE_URL`, déployez, pui
 | Méthode | Route | Rôle |
 |---|---|---|
 | `GET` | `/api/auth` | Utilisateur connecté ou `401 unauthenticated` |
-| `POST` | `/api/auth` | `action: register`, `login` ou `logout` |
+| `POST` | `/api/auth` | `action: register`, `login`, `logout`, `request-password-reset` ou `reset-password` |
 | `GET` | `/api/admin-users` | Liste des comptes et statistiques (admin) |
 | `GET` | `/api/progress` | Progression de l'utilisateur connecté |
 | `PUT` | `/api/progress` | Enregistre la progression de l'utilisateur connecté |

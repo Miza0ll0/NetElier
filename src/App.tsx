@@ -18,6 +18,7 @@ import LinuxHome from './pages/LinuxHome';
 import Courses from './pages/Courses';
 import CourseLesson from './pages/CourseLesson';
 import AuthPage from './pages/AuthPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import Admin from './pages/Admin';
 import { useAuth } from './lib/auth';
 
@@ -82,7 +83,14 @@ export default function App() {
 
   if (status === 'loading') return <AuthLoadingScreen />;
   if (status === 'error') return <AuthErrorScreen code={error} onRetry={retry} />;
-  if (!user) return <AuthPage />;
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
+        <Route path="*" element={<AuthPage />} />
+      </Routes>
+    );
+  }
 
   return (
     <Routes>
