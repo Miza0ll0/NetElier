@@ -73,12 +73,26 @@ export default function Profile() {
     setBusy(true);
     setError(null);
     try {
-      const res = await authFetch('/api/auth', {
-        method: 'DELETE',
-        headers: { Accept: 'application/json' },
+      const auth = getFirebaseAuth();
+      const uid = auth?.currentUser?.uid;
+      if (!uid) {
+        setError('unauthenticated');
+        return;
+      }
+      const res = await authFetch('/api/delete-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ uid }),
       });
       if (!res.ok) {
-        setError('sync_unavailable');
+        let code = 'sync_unavailable';
+        try {
+          const payload = (await res.json()) as { error?: string };
+          if (payload?.error) code = payload.error;
+        } catch {
+          // ignore
+        }
+        setError(code);
         return;
       }
       await logout();

@@ -7,6 +7,7 @@ import { downloadCertificate } from '../lib/certificate';
 
 interface AdminUserRow {
   id: number;
+  firebaseUid: string | null;
   name: string;
   email: string;
   isAdmin: boolean;
@@ -156,14 +157,15 @@ export default function Admin() {
     URL.revokeObjectURL(url);
   };
 
-  const deleteUser = async (id: number) => {
+  const deleteUser = async (id: number, firebaseUid: string | null) => {
     if (!window.confirm('Supprimer cet utilisateur et toute sa progression ?')) return;
     setDeletingId(id);
     setError(null);
     try {
-      const res = await authFetch(`/api/admin-users?id=${id}`, {
-        method: 'DELETE',
-        headers: { Accept: 'application/json' },
+      const res = await authFetch('/api/delete-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ uid: firebaseUid ?? undefined, id }),
       });
       if (!res.ok) {
         let code = 'sync_unavailable';
@@ -348,7 +350,7 @@ export default function Admin() {
                         <button
                           type="button"
                           className="btn btn-ghost btn-small"
-                          onClick={() => void deleteUser(row.id)}
+                          onClick={() => void deleteUser(row.id, row.firebaseUid)}
                           disabled={deletingId === row.id || row.id === user?.id}
                           title="Supprimer"
                         >

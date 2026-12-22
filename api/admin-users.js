@@ -52,7 +52,7 @@ export default async function handler(req, res) {
     }
 
     const rows = await sql`
-      SELECT u.id, u.name, u.email, u.is_admin, u.created_at, u.last_login_at,
+      SELECT u.id, u.name, u.email, u.is_admin, u.created_at, u.last_login_at, u.firebase_uid,
              p.data AS progress, p.updated_at AS progress_updated_at
       FROM users u
       LEFT JOIN user_progress p ON p.user_id = u.id
@@ -65,6 +65,7 @@ export default async function handler(req, res) {
         id: row.id,
         name: row.name,
         email: row.email,
+        firebaseUid: row.firebase_uid ?? null,
         isAdmin: Boolean(row.is_admin),
         createdAt: row.created_at,
         lastLoginAt: row.last_login_at,
