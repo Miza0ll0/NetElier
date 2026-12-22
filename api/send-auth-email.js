@@ -1,25 +1,27 @@
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import nodemailer from 'nodemailer';
 import { getMethod, readBodyText, sendJson } from './_lib/http.js';
 
 function initFirebaseAdmin() {
-  if (admin.apps.length > 0) return;
+  if (getApps().length > 0) return;
   const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
   const serviceAccountRaw = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
-  if (serviceAccountRaw) {
-    let serviceAccount;
-    try {
-      serviceAccount = JSON.parse(serviceAccountRaw);
-    } catch {
-      throw new Error('invalid_service_account');
-    }
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-      projectId: projectId || undefined,
-    });
-  } else {
-    admin.initializeApp({ projectId: projectId || undefined });
+  if (!serviceAccountRaw) {
+    console.error('send-auth-email: FIREBASE_SERVICE_ACCOUNT is missing');
+    throw new Error('firebase_service_account_missing');
   }
+  let serviceAccount;
+  try {
+    serviceAccount = JSON.parse(serviceAccountRaw);
+  } catch {
+    console.error('send-auth-email: FIREBASE_SERVICE_ACCOUNT is not valid JSON');
+    throw new Error('invalid_service_account');
+  }
+  initializeApp({
+    credential: cert(serviceAccount),
+    projectId: projectId || undefined,
+  });
 }
 
 function actionCodeSettings() {
@@ -89,9 +91,10 @@ export default async function handler(req, res) {
   try {
     initFirebaseAdmin();
 
+    const auth = getAuth();
     const generatedLink = isReset
-      ? await admin.auth().generatePasswordResetLink(email, actionCodeSettings())
-      : await admin.auth().generateEmailVerificationLink(email, actionCodeSettings());
+      ? await auth.generatePasswordResetLink(email, actionCodeSettings())
+      : await auth.generateEmailVerificationLink(email, actionCodeSettings());
 
     const { mode, oobCode } = extractParams(generatedLink);
     const link = buildFinalUrl(mode, oobCode);
