@@ -37,12 +37,13 @@ function startSession(): QuizSessionQuestion[] {
 }
 
 export default function CliQuiz() {
-  const { recordQuiz, quizBest, quizTotal, quizAttempts } = useProgress();
+  const { recordQuiz, quizBest, quizTotal, quizAttempts, quizMissed } = useProgress();
   const [quiz, setQuiz] = useState<QuizSessionQuestion[]>(() => startSession());
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [missed, setMissed] = useState<string[]>([]);
 
   const current = quiz[index];
   const progressPercent = Math.round(((index + (selected !== null ? 1 : 0)) / quiz.length) * 100);
@@ -52,12 +53,13 @@ export default function CliQuiz() {
     if (selected !== null) return;
     setSelected(optionIndex);
     if (optionIndex === current.answer) setScore((value) => value + 1);
+    else setMissed((prev) => [...prev, current.originalId]);
   };
 
   const handleNext = () => {
     if (selected === null) return;
     if (index + 1 >= quiz.length) {
-      recordQuiz(score, quiz.length);
+      recordQuiz(score, quiz.length, missed);
       setFinished(true);
       return;
     }
@@ -71,6 +73,20 @@ export default function CliQuiz() {
     setSelected(null);
     setScore(0);
     setFinished(false);
+    setMissed([]);
+  };
+
+  const startReview = () => {
+    const ids = [...new Set(quizMissed)];
+    if (ids.length === 0) return;
+    const allIds = quizQuestions.map((q) => q.id);
+    const exclude = allIds.filter((id) => !ids.includes(id));
+    setQuiz(createQuizSession(ids.length, exclude));
+    setIndex(0);
+    setSelected(null);
+    setScore(0);
+    setFinished(false);
+    setMissed([]);
   };
 
   const bestScore = Math.max(quizBest, finished ? score : 0);
@@ -108,6 +124,11 @@ export default function CliQuiz() {
               </div>
             </div>
             <div className="quiz-result-actions">
+              {quizMissed.length > 0 && (
+                <button type="button" className="btn btn-ghost" onClick={startReview}>
+                  Révision des erreurs ({quizMissed.length})
+                </button>
+              )}
               <button type="button" className="btn btn-primary" onClick={restart}>
                 <RotateCcw size={15} />
                 Recommencer un quiz

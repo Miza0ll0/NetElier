@@ -8,7 +8,8 @@ import { updateProfile } from 'firebase/auth';
 
 export default function Profile() {
   const { user, logout, retry } = useAuth();
-  const { resetProgress, saveStatus } = useProgress();
+  const progress = useProgress();
+  const { resetProgress, saveStatus, streakCount, lastActiveDate } = progress;
   const [name, setName] = useState(user?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +89,20 @@ export default function Profile() {
     }
   };
 
+  const labsDone = Object.keys(progress.labs).length;
+  const ticketsDone = Object.keys(progress.tickets).length;
+  const lessonsDone = Object.keys(progress.lessons).length;
+  const cyberDone = Object.keys(progress.cyberRooms).length;
+  const badges = [
+    { id: 'first-lab', label: 'Premier lab terminé', earned: labsDone >= 1 },
+    { id: 'ten-tickets', label: '10 tickets résolus', earned: ticketsDone >= 10 },
+    { id: 'perfect-quiz', label: 'Score parfait au quiz', earned: progress.quizBest > 0 && progress.quizBest === progress.quizTotal },
+    { id: 'cyber-explorer', label: 'Explorateur cyber', earned: cyberDone >= 1 },
+    { id: 'first-lesson', label: 'Première leçon terminée', earned: lessonsDone >= 1 },
+  ];
+  const xp =
+    labsDone * 10 + ticketsDone * 15 + lessonsDone * 5 + cyberDone * 20 + progress.quizBest * 5 + progress.subnetCorrect * 2;
+
   if (!user) return null;
 
   return (
@@ -144,6 +159,33 @@ export default function Profile() {
             Enregistrer le nom
           </button>
         </form>
+      </section>
+
+      <section className="sync-card" style={{ marginTop: 16 }}>
+        <div className="sync-card-head">
+          <span className="sync-card-icon">
+            <ShieldCheck size={18} />
+          </span>
+          <div>
+            <span className="eyebrow">Gamification</span>
+            <h2>XP, badges et série</h2>
+            <p>
+              XP : {xp} · Série : {streakCount} jour{streakCount > 1 ? 's' : ''}
+              {lastActiveDate ? ` (dernière activité ${lastActiveDate})` : ''}
+            </p>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {badges.map((badge) => (
+            <span
+              key={badge.id}
+              className={`admin-badge ${badge.earned ? 'admin-badge-admin' : ''}`}
+              style={{ opacity: badge.earned ? 1 : 0.45 }}
+            >
+              {badge.label}
+            </span>
+          ))}
+        </div>
       </section>
 
       <section className="sync-card" style={{ marginTop: 16 }}>

@@ -29,6 +29,10 @@ export interface ProgressState {
   cyberRooms: Record<string, string>;
   lessons: Record<string, string>;
   builders: Record<string, string>;
+  notes: Record<string, string>;
+  lastActiveDate: string | null;
+  streakCount: number;
+  quizMissed: string[];
 }
 
 interface ProgressContextValue extends ProgressState {
@@ -40,12 +44,13 @@ interface ProgressContextValue extends ProgressState {
   isCyberTaskDone: (roomId: string, taskId: string) => boolean;
   markCyberRoomComplete: (roomId: string) => void;
   isCyberRoomDone: (roomId: string) => boolean;
-  recordQuiz: (score: number, total: number) => void;
+  recordQuiz: (score: number, total: number, missed?: string[]) => void;
   recordSubnetAnswer: (correct: boolean, streakAfterAnswer: number) => void;
   isLessonDone: (lessonId: string) => boolean;
   markLessonDone: (lessonId: string) => void;
   isBuilderDone: (scenarioId: string) => boolean;
   markBuilderDone: (scenarioId: string) => void;
+  setNote: (key: string, value: string) => void;
   saveStatus: SaveStatus;
   saveError: string | null;
   syncNow: () => Promise<void>;
@@ -65,6 +70,10 @@ const defaultState: ProgressState = {
   cyberRooms: {},
   lessons: {},
   builders: {},
+  notes: {},
+  lastActiveDate: null,
+  streakCount: 0,
+  quizMissed: [],
 };
 
 function isRecord(value: unknown): value is Record<string, string> {
@@ -89,7 +98,28 @@ function normalizeState(parsed: Partial<ProgressState> | null | undefined): Prog
     cyberRooms: isRecord(parsed.cyberRooms) ? parsed.cyberRooms : {},
     lessons: isRecord(parsed.lessons) ? parsed.lessons : {},
     builders: isRecord(parsed.builders) ? parsed.builders : {},
+    notes: isRecord(parsed.notes) ? parsed.notes : {},
+    lastActiveDate: typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : null,
+    streakCount: typeof parsed.streakCount === 'number' ? parsed.streakCount : 0,
+    quizMissed: Array.isArray(parsed.quizMissed)
+      ? parsed.quizMissed.filter((x): x is string => typeof x === 'string')
+      : [],
   };
+}
+
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+function yesterdayStr(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+function applyStreak(prev: ProgressState): ProgressState {
+  const today = todayStr();
+  if (prev.lastActiveDate === today) return prev;
+  const streak = prev.lastActiveDate === yesterdayStr() ? prev.streakCount + 1 : 1;
+  return { ...prev, lastActiveDate: today, streakCount: streak };
 }
 
 function storageKey(userId: number): string {
@@ -129,6 +159,15 @@ function mergeProgress(local: ProgressState, remote: ProgressState): ProgressSta
     builders: { ...local.builders, ...remote.builders },
     cyberRooms: { ...local.cyberRooms, ...remote.cyberRooms },
     cyberTasks: mergeCyberTasks(local.cyberTasks, remote.cyberTasks),
+    notes: { ...local.notes, ...remote.notes },
+    lastActiveDate:
+      local.lastActiveDate && remote.lastActiveDate
+        ? local.lastActiveDate > remote.lastActiveDate
+          ? local.lastActiveDate
+          : remote.lastActiveDate
+        : local.lastActiveDate || remote.lastActiveDate,
+    streakCount: Math.max(local.streakCount, remote.streakCount),
+    quizMissed: [...new Set([...local.quizMissed, ...remote.quizMissed])],
     quizBest: Math.max(local.quizBest, remote.quizBest),
     quizTotal: Math.max(local.quizTotal, remote.quizTotal),
     quizAttempts: Math.max(local.quizAttempts, remote.quizAttempts),
@@ -231,7 +270,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       try {
         const remote = await fetchRemote();
         if (seq !== syncSeqRef.current) return;
-        const merged = remote ? mergeProgress(cached, remote) : cached;
+        const merged = applyStreak(remote ? mergeProgress(cached, remote) : cached);
         progressRef.current = merged;
         lastSavedRef.current = remote ? JSON.stringify(remote) : '';
         readyRef.current = true;
@@ -297,6 +336,10 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setNote = useCallback((key: string, value: string) => {
+    setProgress((prev) => applyStreak({ ...prev, notes: { ...prev.notes, [key]: value } }));
+  }, []);
+
   const syncNow = useCallback(async () => {
     if (userIdRef.current === null) return;
     const seq = syncSeqRef.current;
@@ -323,81 +366,86 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
 
   const markLabComplete = useCallback((labId: string) => {
     setProgress((prev) => {
-      if (prev.labs[labId]) return prev;
-      return {
+      if (prev.labs[labId]) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         labs: { ...prev.labs, [labId]: new Date().toISOString() },
-      };
+      });
     });
   }, []);
 
   const markTicketComplete = useCallback((ticketId: string) => {
     setProgress((prev) => {
-      if (prev.tickets[ticketId]) return prev;
-      return {
+      if (prev.tickets[ticketId]) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         tickets: { ...prev.tickets, [ticketId]: new Date().toISOString() },
-      };
+      });
     });
   }, []);
 
   const completeCyberTask = useCallback((roomId: string, taskId: string) => {
     setProgress((prev) => {
       const current = prev.cyberTasks[roomId] ?? [];
-      if (current.includes(taskId)) return prev;
-      return {
+      if (current.includes(taskId)) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         cyberTasks: { ...prev.cyberTasks, [roomId]: [...current, taskId] },
-      };
+      });
     });
   }, []);
 
   const markCyberRoomComplete = useCallback((roomId: string) => {
     setProgress((prev) => {
-      if (prev.cyberRooms[roomId]) return prev;
-      return {
+      if (prev.cyberRooms[roomId]) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         cyberRooms: { ...prev.cyberRooms, [roomId]: new Date().toISOString() },
-      };
+      });
     });
   }, []);
 
   const markLessonDone = useCallback((lessonId: string) => {
     setProgress((prev) => {
-      if (prev.lessons[lessonId]) return prev;
-      return {
+      if (prev.lessons[lessonId]) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         lessons: { ...prev.lessons, [lessonId]: new Date().toISOString() },
-      };
+      });
     });
   }, []);
 
   const markBuilderDone = useCallback((scenarioId: string) => {
     setProgress((prev) => {
-      if (prev.builders[scenarioId]) return prev;
-      return {
+      if (prev.builders[scenarioId]) return applyStreak(prev);
+      return applyStreak({
         ...prev,
         builders: { ...prev.builders, [scenarioId]: new Date().toISOString() },
-      };
+      });
     });
   }, []);
 
-  const recordQuiz = useCallback((score: number, total: number) => {
-    setProgress((prev) => ({
-      ...prev,
-      quizBest: Math.max(prev.quizBest, score),
-      quizTotal: Math.max(prev.quizTotal, total),
-      quizAttempts: prev.quizAttempts + 1,
-    }));
+  const recordQuiz = useCallback((score: number, total: number, missed: string[] = []) => {
+    setProgress((prev) =>
+      applyStreak({
+        ...prev,
+        quizBest: Math.max(prev.quizBest, score),
+        quizTotal: Math.max(prev.quizTotal, total),
+        quizAttempts: prev.quizAttempts + 1,
+        quizMissed: [...new Set([...prev.quizMissed, ...missed])],
+      }),
+    );
   }, []);
 
   const recordSubnetAnswer = useCallback((correct: boolean, streakAfterAnswer: number) => {
-    setProgress((prev) => ({
-      ...prev,
-      subnetCorrect: prev.subnetCorrect + (correct ? 1 : 0),
-      subnetAnswered: prev.subnetAnswered + 1,
-      subnetBestStreak: Math.max(prev.subnetBestStreak, streakAfterAnswer),
-    }));
+    setProgress((prev) =>
+      applyStreak({
+        ...prev,
+        subnetCorrect: prev.subnetCorrect + (correct ? 1 : 0),
+        subnetAnswered: prev.subnetAnswered + 1,
+        subnetBestStreak: Math.max(prev.subnetBestStreak, streakAfterAnswer),
+      }),
+    );
   }, []);
 
   const value = useMemo<ProgressContextValue>(
@@ -418,6 +466,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       markLessonDone,
       isBuilderDone: (scenarioId: string) => Boolean(progress.builders[scenarioId]),
       markBuilderDone,
+      setNote,
       saveStatus,
       saveError,
       syncNow,
@@ -433,6 +482,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       recordSubnetAnswer,
       markLessonDone,
       markBuilderDone,
+      setNote,
       saveStatus,
       saveError,
       syncNow,
