@@ -22,6 +22,8 @@ import type { Lab } from '../types';
 import { DifficultyBadge } from '../components/LabCard';
 import AccountCard from '../components/AccountCard';
 import { useProgress } from '../lib/progress';
+import { useAuth } from '../lib/auth';
+import { downloadCertificate } from '../lib/certificate';
 
 interface PathLabStepProps {
   lab: Lab;
@@ -67,6 +69,7 @@ function labIds(ids: string[]): Lab[] {
 }
 
 export default function Paths() {
+  const { user } = useAuth();
   const {
     isLabDone,
     isTicketDone,
@@ -117,6 +120,15 @@ export default function Paths() {
             {allLabsDone ? 'Revoir un lab' : 'Continuer le parcours'}
             <ArrowRight size={14} />
           </Link>
+          {allLabsDone && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => downloadCertificate(user?.name ?? 'Apprenant')}
+            >
+              Télécharger mon certificat
+            </button>
+          )}
         </div>
       </header>
 
