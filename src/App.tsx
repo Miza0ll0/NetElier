@@ -56,7 +56,9 @@ function AuthErrorScreen({
   onLogout: () => Promise<void>;
 }) {
   const message =
-    code === 'firebase_not_configured'
+    code === 'email_not_verified'
+      ? "Votre e-mail n'est pas encore vérifié. Ouvrez le lien reçu par e-mail, puis cliquez sur Réessayer."
+      : code === 'firebase_not_configured'
       ? "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID et VITE_FIREBASE_APP_ID dans Vercel (Project Settings → Environment Variables), puis relancez le déploiement."
       : code === 'database_not_configured'
         ? "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel (Project Settings → Environment Variables), puis relancez le déploiement."

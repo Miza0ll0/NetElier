@@ -116,7 +116,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('loading');
     setError(null);
     try {
-      const token = await fbUser.getIdToken();
+      // Recharge le profil Firebase et force un jeton frais : après un clic sur le
+      // lien de vérification d'e-mail, l'objet en mémoire peut encore indiquer
+      // emailVerified: false et porter un jeton périmé.
+      const current = getFirebaseAuth()?.currentUser ?? fbUser;
+      try {
+        await current.reload();
+      } catch {
+        // On continue avec le jeton existant si le rechargement échoue.
+      }
+      const token = await current.getIdToken(true);
       const res = await fetch(API_URL, {
         headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
         cache: 'no-store',
@@ -133,7 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         const code = (payload as { error?: unknown } | null)?.error;
         setUser(null);
-        if (res.status === 503 && (code === 'firebase_not_configured' || code === 'database_not_configured')) {
+        if (code === 'email_not_verified') {
+          setError('email_not_verified');
+        } else if (res.status === 503 && (code === 'firebase_not_configured' || code === 'database_not_configured')) {
           setError(String(code));
         } else if (res.status === 503) {
           setError('auth_unavailable');
@@ -318,7 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('ready');
   }, []);
 
-  const retry = useCallback(() => {
+  const retry = useCallback(async () => {
     const auth = getFirebaseAuth();
     if (!isFirebaseConfigured || !auth) {
       setError('firebase_not_configured');
@@ -327,7 +338,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const current = auth.currentUser;
     if (current) {
-      void handleAuthState(current);
+      try {
+        await current.reload();
+      } catch {
+        // On garde l'utilisateur existant si le rechargement échoue.
+      }
+      await handleAuthState(current);
     } else {
       setError(null);
       setStatus('ready');
