@@ -120,15 +120,38 @@ export default function Paths() {
             {allLabsDone ? 'Revoir un lab' : 'Continuer le parcours'}
             <ArrowRight size={14} />
           </Link>
-          {allLabsDone && (
+          <div className="certificate-encart" style={{ marginTop: 12 }}>
+            <span
+              className="certificate-badge"
+              style={{
+                display: 'inline-block',
+                padding: '2px 8px',
+                borderRadius: 999,
+                border: '1px solid var(--line-strong)',
+                fontSize: 12,
+                marginBottom: 6,
+              }}
+            >
+              Certificat de réussite
+            </span>
+            {!allLabsDone && !user?.isAdmin && (
+              <p style={{ margin: '6px 0', fontSize: 13 }}>
+                Terminez tous les labs (100 %) pour débloquer et télécharger votre certificat PDF.
+              </p>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-small"
+              disabled={!allLabsDone && !user?.isAdmin}
               onClick={() => downloadCertificate(user?.name ?? 'Apprenant')}
             >
-              Télécharger mon certificat
+              {user?.isAdmin && !allLabsDone
+                ? 'Télécharger mon certificat (Aperçu Admin)'
+                : allLabsDone
+                  ? 'Télécharger mon certificat'
+                  : `Certificat verrouillé (${percent} %)`}
             </button>
-          )}
+          </div>
         </div>
       </header>
 

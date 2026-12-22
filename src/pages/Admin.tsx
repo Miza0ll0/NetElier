@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Download, RefreshCw, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { authFetch } from '../lib/firebase';
+import { downloadCertificate } from '../lib/certificate';
 
 interface AdminUserRow {
   id: number;
@@ -335,15 +336,25 @@ export default function Admin() {
                     <td>{row.quizBest}</td>
                     <td>{formatDateTime(row.progressUpdatedAt)}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-small"
-                        onClick={() => void deleteUser(row.id)}
-                        disabled={deletingId === row.id || row.id === user?.id}
-                        title="Supprimer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-small"
+                          onClick={() => downloadCertificate(row.name)}
+                          title="Générer le certificat PDF"
+                        >
+                          Certificat PDF
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-small"
+                          onClick={() => void deleteUser(row.id)}
+                          disabled={deletingId === row.id || row.id === user?.id}
+                          title="Supprimer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
