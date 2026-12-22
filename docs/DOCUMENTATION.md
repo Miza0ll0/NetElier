@@ -34,8 +34,9 @@ Netelier est une application monopage (SPA) React. Tout le contenu pédagogique 
                 │ fetch /api/*  (Authorization: Bearer <jeton>)
 ┌───────────────▼──────────────── Vercel ────────────────────┐
 │  Fonctions serverless : api/*.js  (routes /api/*)           │
-│  ├── auth.js         : GET       /api/auth                  │
-│  ├── admin-users.js  : GET       /api/admin-users           │
+│  ├── auth.js         : GET/PUT/DELETE /api/auth             │
+│  ├── admin-users.js  : GET/DELETE /api/admin-users          │
+│  ├── leaderboard.js  : GET       /api/leaderboard          │
 │  └── progress.js     : GET/PUT   /api/progress              │
 │        └── _lib/db.js      (Neon, schéma auto)              │
 │        └── _lib/firebase.js (vérification du jeton Firebase)│
@@ -142,7 +143,9 @@ Points clés :
 - Un non-administrateur qui ouvre `/admin` voit un message « Accès réservé à l'administrateur » ; l'API renvoie `403 forbidden`.
 - L'administrateur voit :
   - le nombre total de comptes, d'administrateurs et de comptes déjà connectés,
-  - un tableau : utilisateur (nom, e-mail), rôle, date d'inscription, dernière connexion, nombre de labs, leçons, tickets et salles terminés, date de mise à jour de la progression,
+  - une recherche par nom/e-mail, un tri par dernière connexion ou meilleur score au quiz, un export CSV,
+  - un tableau : utilisateur (nom, e-mail), rôle, date d'inscription, dernière connexion, nombre de labs, leçons, tickets et salles terminés, score au quiz, et date de mise à jour de la progression,
+  - un bouton de suppression par utilisateur (avec confirmation),
   - un bouton **Actualiser**.
 
 ### 2.12 Navigation (`Layout.tsx`)
@@ -368,7 +371,9 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
   - `publicUser(row)` extrait les champs publics (`id`, `name`, `email`, `isAdmin`, `createdAt`) ;
   - `adminEmailFromEnv()` lit `ADMIN_EMAIL` en minuscules.
 - `api/auth.js` : `GET` authentifie le jeton, synchronise le compte Neon et renvoie `{ user }` ; `401 unauthenticated`, `403 email_not_verified`, `503 firebase_not_configured` ou `auth_unavailable`.
-- `api/admin-users.js` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` (comptage des clés dans les objets de progression). Les comptes sont triés par date d'inscription.
+- `api/admin-users.js` : `GET` renvoie pour chaque compte : `id`, `name`, `email`, `isAdmin`, `createdAt`, `lastLoginAt`, `labs`, `lessons`, `tickets`, `cyberRooms`, `quizBest`, `progressUpdatedAt` ; `DELETE` supprime un utilisateur (admin). Les comptes sont triés par date d'inscription.
+- `api/leaderboard.js` : `GET` renvoie le top 10 des utilisateurs (`name`, `labs`, `tickets`, `quizBest`, `cyberRooms`) sans e-mail.
+- `api/auth.js` : `GET` authentifie et synchronise ; `PUT` met à jour le nom ; `DELETE` supprime le compte.
 - `api/progress.js` : `GET` renvoie `{ progress, updatedAt }` (ou `progress: null`) ; `PUT` valide l'objet et fait un `INSERT ... ON CONFLICT (user_id) DO UPDATE`.
 
 ---
@@ -419,7 +424,7 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | Fichier | Fonctions / éléments exportés | Rôle |
 |---|---|---|
 | `src/lib/firebase.ts` | `isFirebaseConfigured`, `getFirebaseAuth`, `authFetch` | Initialise Firebase avec les variables `VITE_FIREBASE_*` ; `authFetch` ajoute le jeton Firebase à chaque appel `/api/*`. |
-| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Authentification Firebase côté client : `user`, `status`, `error`, `pendingVerification`, `verificationError`, `login`, `register`, `requestPasswordReset`, `resendVerification`, `checkVerification`, `logout`, `retry`. Après connexion d'un e-mail vérifié, `GET /api/auth` crée ou met à jour le compte Neon. |
+| `src/lib/auth.tsx` | `AuthProvider`, `useAuth` | Authentification Firebase côté client (e-mail/mot de passe et Google) : `user`, `status`, `error`, `pendingVerification`, `verificationError`, `login`, `loginWithGoogle`, `register`, `requestPasswordReset`, `resendVerification`, `checkVerification`, `logout`, `retry`. Après connexion d'un e-mail vérifié, `GET /api/auth` crée ou met à jour le compte Neon. |
 | `src/lib/progress.tsx` | `ProgressProvider`, `useProgress` | Progression, fusion, cache local, enregistrement différé, statut de sauvegarde. |
 
 ### 8.2 Frontend — simulateurs
@@ -489,13 +494,19 @@ Une ancienne table `progress` (synchronisation par code à 8 caractères) existe
 | `/entrainement/sous-reseaux` | Atelier sous-réseaux | Connecté |
 | `/entrainement/quiz-cli` | Quiz CLI | Connecté |
 | `/admin` | Utilisateurs | Admin uniquement |
+| `/profil` | Mon profil | Connecté |
+| `/classement` | Classement top 10 | Connecté |
 
 ### 9.2 API
 
 | Méthode | Route | Corps | Réponse |
 |---|---|---|---|
 | `GET` | `/api/auth` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { user }` ou `401 unauthenticated` ; `403 email_not_verified` |
+| `PUT` | `/api/auth` | En-tête `Authorization: Bearer <jeton Firebase>` | Met à jour le nom d'affichage |
+| `DELETE` | `/api/auth` | En-tête `Authorization: Bearer <jeton Firebase>` | Supprime le compte |
 | `GET` | `/api/admin-users` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { users: [...] }` (admin) |
+| `DELETE` | `/api/admin-users?id=...` | En-tête `Authorization: Bearer <jeton Firebase>` | Supprime un utilisateur (admin) |
+| `GET` | `/api/leaderboard` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { users: [...] }` |
 | `GET` | `/api/progress` | En-tête `Authorization: Bearer <jeton Firebase>` | `200 { progress, updatedAt }` |
 | `PUT` | `/api/progress` | `{ progress: {...} }` + en-tête `Authorization` | `200 { saved: true, updatedAt }` |
 
