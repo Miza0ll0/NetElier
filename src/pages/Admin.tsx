@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { authFetch } from '../lib/firebase';
 
@@ -26,6 +26,9 @@ const ERROR_MESSAGES: Record<string, string> = {
     "La base de données n'est pas encore activée. Ajoutez la variable DATABASE_URL dans Vercel, puis redéployez le site.",
   sync_unavailable: 'Impossible de charger les comptes pour le moment. Réessayez dans un instant.',
   server_error: 'La base de données a renvoyé une erreur. Réessayez dans un instant.',
+  cannot_delete_self: 'Vous ne pouvez pas supprimer votre propre compte.',
+  not_found: 'Utilisateur introuvable.',
+  invalid_id: 'Identifiant invalide.',
   firebase_not_configured:
     "L'authentification Firebase n'est pas configurée sur le site. Ajoutez les variables VITE_FIREBASE_… dans Vercel, puis redéployez.",
   auth_unavailable: "Le service d'authentification ne répond pas pour le moment. Réessayez dans un instant.",
@@ -56,6 +59,9 @@ export default function Admin() {
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'lastLoginAt' | 'quizBest'>('lastLoginAt');
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,6 +97,92 @@ export default function Admin() {
     if (user?.isAdmin) void load();
   }, [user?.isAdmin, load]);
 
+  const filteredUsers = (users ?? [])
+    .filter((row) => {
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+      return row.name.toLowerCase().includes(q) || row.email.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      if (sortBy === 'quizBest') return b.quizBest - a.quizBest;
+      const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0;
+      const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0;
+      return tb - ta;
+    });
+
+  const exportCsv = () => {
+    if (!users || users.length === 0) return;
+    const header = [
+      'id',
+      'name',
+      'email',
+      'isAdmin',
+      'createdAt',
+      'lastLoginAt',
+      'labs',
+      'lessons',
+      'tickets',
+      'cyberRooms',
+      'quizBest',
+    ];
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = [header.join(',')];
+    filteredUsers.forEach((row) => {
+      lines.push(
+        [
+          row.id,
+          row.name,
+          row.email,
+          row.isAdmin,
+          row.createdAt,
+          row.lastLoginAt,
+          row.labs,
+          row.lessons,
+          row.tickets,
+          row.cyberRooms,
+          row.quizBest,
+        ]
+          .map(escape)
+          .join(','),
+      );
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'utilisateurs-netelier.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const deleteUser = async (id: number) => {
+    if (!window.confirm('Supprimer cet utilisateur et toute sa progression ?')) return;
+    setDeletingId(id);
+    setError(null);
+    try {
+      const res = await authFetch(`/api/admin-users?id=${id}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        let code = 'sync_unavailable';
+        try {
+          const payload = (await res.json()) as { error?: string };
+          if (payload?.error) code = payload.error;
+        } catch {
+          // ignore
+        }
+        setError(code);
+        return;
+      }
+      setUsers((prev) => (prev ? prev.filter((row) => row.id !== id) : prev));
+    } catch {
+      setError('sync_unavailable');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   if (!user?.isAdmin) {
     return (
       <div className="page">
@@ -124,7 +216,25 @@ export default function Admin() {
             enregistrée dans la base de données.
           </p>
         </div>
-        <div className="admin-head-actions">
+        <div className="admin-head-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="search"
+            placeholder="Rechercher nom ou e-mail"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'rgba(8,13,22,0.55)', color: '#eef5ff', minWidth: 200 }}
+          />
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'lastLoginAt' | 'quizBest')}
+            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--line-strong)', background: 'rgba(8,13,22,0.55)', color: '#eef5ff' }}
+          >
+            <option value="lastLoginAt">Dernière connexion</option>
+            <option value="quizBest">Meilleur score quiz</option>
+          </select>
+          <button type="button" className="btn btn-ghost btn-small" onClick={exportCsv} disabled={!users || users.length === 0}>
+            <Download size={14} /> Exporter CSV
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-small"
@@ -193,11 +303,13 @@ export default function Admin() {
                   <th>Leçons</th>
                   <th>Tickets</th>
                   <th>Salles</th>
+                  <th>Quiz</th>
                   <th>Progression mise à jour</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {users.map((row) => (
+                {filteredUsers.map((row) => (
                   <tr key={row.id}>
                     <td>
                       <div className="admin-user">
@@ -220,12 +332,24 @@ export default function Admin() {
                     <td>{row.lessons}</td>
                     <td>{row.tickets}</td>
                     <td>{row.cyberRooms}</td>
+                    <td>{row.quizBest}</td>
                     <td>{formatDateTime(row.progressUpdatedAt)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => void deleteUser(row.id)}
+                        disabled={deletingId === row.id || row.id === user?.id}
+                        title="Supprimer"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
-                {users.length === 0 && (
+                {filteredUsers.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="admin-empty">
+                    <td colSpan={11} className="admin-empty">
                       Aucun compte pour le moment.
                     </td>
                   </tr>

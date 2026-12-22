@@ -57,6 +57,7 @@ export default function CourseLesson() {
   const { lessonId } = useParams<{ lessonId: string }>();
   const found = getLessonById(lessonId);
   const progress = useProgress();
+  const { setNote, notes } = progress;
 
   if (!found) return <Navigate to="/cours" replace />;
 
@@ -170,6 +171,16 @@ export default function CourseLesson() {
             <span>{lesson.tip}</span>
           </div>
         )}
+
+        <div className="lesson-block">
+          <h2>Notes personnelles</h2>
+          <textarea
+            value={notes[`lesson:${lesson.id}`] ?? ''}
+            onChange={(event) => setNote(`lesson:${lesson.id}`, event.target.value)}
+            placeholder="Vos notes sur cette leçon…"
+            style={{ width: '100%', minHeight: 90, padding: 10, borderRadius: 10, border: '1px solid var(--line-strong)', background: 'rgba(8,13,22,0.55)', color: '#eef5ff', fontFamily: 'inherit' }}
+          />
+        </div>
       </section>
 
       <footer className="lesson-footer">
