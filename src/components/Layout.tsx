@@ -50,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/constructeur', label: 'Constructeur réseau', icon: Cable },
   { to: '/entrainement/sous-reseaux', label: 'Entraînement', icon: Dumbbell, match: '/entrainement' },
   { to: '/rangs', label: 'Rangs & défis', icon: Trophy },
+  { to: '/profil', label: 'Profil', icon: UserRound },
 ];
 
 const ADMIN_NAV: NavItem = { to: '/admin', label: 'Utilisateurs', icon: Users };
@@ -91,6 +92,7 @@ function getCrumbs(pathname: string): string[] {
   if (pathname === '/simulateur') return ['Simulateur libre'];
   if (pathname === '/constructeur') return ['Constructeur réseau'];
   if (pathname === '/rangs') return ['Rangs & défis'];
+  if (pathname === '/profil') return ['Profil'];
   if (pathname.startsWith('/entrainement')) {
     return ['Entraînement', pathname.includes('quiz') ? 'Quiz CLI' : 'Sous-réseaux'];
   }

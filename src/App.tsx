@@ -18,6 +18,7 @@ import LinuxHome from './pages/LinuxHome';
 import Courses from './pages/Courses';
 import CourseLesson from './pages/CourseLesson';
 import AuthPage from './pages/AuthPage';
+import Profile from './pages/Profile';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import Admin from './pages/Admin';
 import { useAuth } from './lib/auth';
@@ -146,6 +147,7 @@ export default function App() {
         <Route path="/entrainement/sous-reseaux" element={<Training mode="subnet" />} />
         <Route path="/entrainement/quiz-cli" element={<Training mode="quiz" />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/profil" element={<Profile />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

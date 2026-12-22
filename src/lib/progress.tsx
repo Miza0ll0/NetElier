@@ -49,6 +49,7 @@ interface ProgressContextValue extends ProgressState {
   saveStatus: SaveStatus;
   saveError: string | null;
   syncNow: () => Promise<void>;
+  resetProgress: () => Promise<void>;
 }
 
 const defaultState: ProgressState = {
@@ -277,6 +278,25 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     return clearTimer;
   }, [progress, userId]);
 
+  const resetProgress = useCallback(async () => {
+    const empty = defaultState;
+    clearTimer();
+    progressRef.current = empty;
+    lastSavedRef.current = '';
+    readyRef.current = true;
+    setProgress(empty);
+    setSaveStatus('saving');
+    setSaveError(null);
+    try {
+      await pushRemote(empty);
+      lastSavedRef.current = JSON.stringify(empty);
+      setSaveStatus('saved');
+    } catch (error) {
+      setSaveError(syncErrorCode(error));
+      setSaveStatus('error');
+    }
+  }, []);
+
   const syncNow = useCallback(async () => {
     if (userIdRef.current === null) return;
     const seq = syncSeqRef.current;
@@ -401,6 +421,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       saveStatus,
       saveError,
       syncNow,
+      resetProgress,
     }),
     [
       progress,
@@ -415,6 +436,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       saveStatus,
       saveError,
       syncNow,
+      resetProgress,
     ],
   );
 
