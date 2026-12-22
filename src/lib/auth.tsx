@@ -71,7 +71,10 @@ function parseUser(value: unknown): AuthUser | null {
 }
 
 function actionCodeSettings(): ActionCodeSettings {
-  return { url: window.location.origin, handleCodeInApp: false };
+  return {
+    url: `${window.location.origin}/auth-action`,
+    handleCodeInApp: false,
+  };
 }
 
 function mapFirebaseError(error: unknown): string {
