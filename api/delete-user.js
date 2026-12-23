@@ -26,7 +26,7 @@ function initFirebaseAdmin() {
 
 function bearerToken(req) {
   const header = getHeader(req, 'authorization');
-  const match = /^Bearer\\s+(.+)$/i.exec(header.trim());
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match ? match[1].trim() : '';
 }
 
@@ -71,26 +71,6 @@ export default async function handler(req, res) {
     }
   }
 
-  if (!targetUid) {
-    if (Number.isInteger(requestedId) && requestedId > 0 && sql) {
-      try {
-        await ensureSchema(sql);
-        const requesterRows = await sql`SELECT id FROM users WHERE firebase_uid = ${requesterUid} LIMIT 1`;
-        const requesterNeonId = requesterRows[0]?.id;
-        if (isAdmin || requesterNeonId === requestedId) {
-          await sql`DELETE FROM user_progress WHERE user_id = ${requestedId}`;
-          const deleted = await sql`DELETE FROM users WHERE id = ${requestedId} RETURNING id`;
-          if (deleted.length === 0) return sendJson(res, { error: 'not_found' }, 404);
-          return sendJson(res, { deleted: true, id: requestedId });
-        }
-      } catch (error) {
-        console.error('delete-user: database deletion failed', error);
-        return sendJson(res, { error: 'server_error' }, 500);
-      }
-    }
-    return sendJson(res, { error: 'invalid_uid' }, 400);
-  }
-
   let decoded;
   try {
     initFirebaseAdmin();
@@ -112,6 +92,26 @@ export default async function handler(req, res) {
     } catch (error) {
       console.error('delete-user: admin lookup failed', error);
     }
+  }
+
+  if (!targetUid) {
+    if (Number.isInteger(requestedId) && requestedId > 0 && sql) {
+      try {
+        await ensureSchema(sql);
+        const requesterRows = await sql`SELECT id FROM users WHERE firebase_uid = ${requesterUid} LIMIT 1`;
+        const requesterNeonId = requesterRows[0]?.id;
+        if (isAdmin || requesterNeonId === requestedId) {
+          await sql`DELETE FROM user_progress WHERE user_id = ${requestedId}`;
+          const deleted = await sql`DELETE FROM users WHERE id = ${requestedId} RETURNING id`;
+          if (deleted.length === 0) return sendJson(res, { error: 'not_found' }, 404);
+          return sendJson(res, { deleted: true, id: requestedId });
+        }
+      } catch (error) {
+        console.error('delete-user: database deletion failed', error);
+        return sendJson(res, { error: 'server_error' }, 500);
+      }
+    }
+    return sendJson(res, { error: 'invalid_uid' }, 400);
   }
 
   if (requesterUid !== targetUid && !isAdmin) {
