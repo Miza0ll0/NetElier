@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -23,7 +24,7 @@ import { DifficultyBadge } from '../components/LabCard';
 import AccountCard from '../components/AccountCard';
 import { useProgress } from '../lib/progress';
 import { useAuth } from '../lib/auth';
-import { downloadCertificate } from '../lib/certificate';
+import CertificateModal from '../components/CertificateModal';
 
 interface PathLabStepProps {
   lab: Lab;
@@ -81,7 +82,10 @@ export default function Paths() {
     subnetAnswered,
     subnetBestStreak,
     isLessonDone,
+    syncNow,
   } = useProgress();
+  const [certificateOpen, setCertificateOpen] = useState(false);
+  const [certificatePreparing, setCertificatePreparing] = useState(false);
 
   const completed = labs.filter((lab) => isLabDone(lab.id)).length;
   const percent = Math.round((completed / labs.length) * 100);
@@ -95,6 +99,19 @@ export default function Paths() {
     .reduce((sum, room) => sum + room.points, 0);
   const lessonsDone = courseTracksDone(isLessonDone);
   const linuxDone = linuxRooms.filter((room) => isCyberRoomDone(room.id)).length;
+
+  const openCertificate = async () => {
+    if (certificatePreparing) return;
+    if (allLabsDone && !user?.isAdmin) {
+      setCertificatePreparing(true);
+      try {
+        await syncNow();
+      } finally {
+        setCertificatePreparing(false);
+      }
+    }
+    setCertificateOpen(true);
+  };
 
   return (
     <div className="page paths-page">
@@ -136,19 +153,21 @@ export default function Paths() {
             </span>
             {!allLabsDone && !user?.isAdmin && (
               <p style={{ margin: '6px 0', fontSize: 13 }}>
-                Terminez tous les labs (100 %) pour débloquer et télécharger votre certificat PDF.
+                Terminez tous les labs (100 %) pour débloquer votre certificat officiel et vérifiable.
               </p>
             )}
             <button
               type="button"
               className="btn btn-ghost btn-small"
-              disabled={!allLabsDone && !user?.isAdmin}
-              onClick={() => downloadCertificate(user?.name ?? 'Apprenant')}
+              disabled={(!allLabsDone && !user?.isAdmin) || certificatePreparing}
+              onClick={() => void openCertificate()}
             >
               {user?.isAdmin && !allLabsDone
-                ? 'Télécharger mon certificat (Aperçu Admin)'
+                ? 'Aperçu du certificat (Admin)'
                 : allLabsDone
-                  ? 'Télécharger mon certificat'
+                  ? certificatePreparing
+                    ? 'Préparation…'
+                    : 'Voir et télécharger mon certificat'
                   : `Certificat verrouillé (${percent} %)`}
             </button>
           </div>
@@ -500,6 +519,8 @@ export default function Paths() {
           </div>
         </section>
       </div>
+
+      {certificateOpen && <CertificateModal onClose={() => setCertificateOpen(false)} />}
     </div>
   );
 }

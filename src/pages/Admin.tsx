@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, AlertTriangle, Download, RefreshCw, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { Activity, AlertTriangle, Award, Download, RefreshCw, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { authFetch } from '../lib/firebase';
-import { downloadCertificate } from '../lib/certificate';
+import CertificateModal from '../components/CertificateModal';
 
 interface AdminUserRow {
   id: number;
@@ -92,6 +92,7 @@ export default function Admin() {
   const [sortBy, setSortBy] = useState<'lastLoginAt' | 'quizBest'>('lastLoginAt');
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [activityUser, setActivityUser] = useState<AdminUserRow | null>(null);
+  const [certificateUser, setCertificateUser] = useState<AdminUserRow | null>(null);
   const [activityEvents, setActivityEvents] = useState<AdminActivityEvent[] | null>(null);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
@@ -423,10 +424,10 @@ export default function Admin() {
                         <button
                           type="button"
                           className="btn btn-ghost btn-small"
-                          onClick={() => downloadCertificate(row.name)}
-                          title="Générer le certificat PDF"
+                          onClick={() => setCertificateUser(row)}
+                          title="Aperçu et téléchargement du certificat"
                         >
-                          Certificat PDF
+                          <Award size={13} /> Certificat
                         </button>
                         <button
                           type="button"
@@ -502,6 +503,14 @@ export default function Admin() {
             </div>
           </aside>
         </div>
+      )}
+
+      {certificateUser && (
+        <CertificateModal
+          userId={certificateUser.id}
+          name={certificateUser.name}
+          onClose={() => setCertificateUser(null)}
+        />
       )}
     </div>
   );

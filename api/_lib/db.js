@@ -32,6 +32,9 @@ async function runSchema(sql) {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS total_active_seconds INTEGER NOT NULL DEFAULT 0`;
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`;
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_path TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS certificate_code TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS certificate_issued_at TIMESTAMPTZ`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS users_certificate_code_key ON users (certificate_code) WHERE certificate_code IS NOT NULL`;
   await sql`
     CREATE TABLE IF NOT EXISTS user_progress (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
