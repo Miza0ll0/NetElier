@@ -23,6 +23,8 @@ import Leaderboard from './pages/Leaderboard';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import AuthActionPage from './pages/AuthActionPage';
 import VerifyCertificatePage from './pages/VerifyCertificatePage';
+import AboutPage from './pages/AboutPage';
+import PrivacyPage from './pages/PrivacyPage';
 import Admin from './pages/Admin';
 import { useAuth } from './lib/auth';
 
@@ -118,6 +120,8 @@ export default function App() {
       <Routes>
         <Route path="/auth-action" element={<AuthActionPage />} />
         <Route path="/verify/:code" element={<VerifyCertificatePage />} />
+        <Route path="/a-propos" element={<AboutPage />} />
+        <Route path="/confidentialite" element={<PrivacyPage />} />
         <Route path="*" element={<VerifyEmailPage />} />
       </Routes>
     );
@@ -127,6 +131,8 @@ export default function App() {
       <Routes>
         <Route path="/auth-action" element={<AuthActionPage />} />
         <Route path="/verify/:code" element={<VerifyCertificatePage />} />
+        <Route path="/a-propos" element={<AboutPage />} />
+        <Route path="/confidentialite" element={<PrivacyPage />} />
         <Route path="*" element={<AuthPage />} />
       </Routes>
     );
@@ -136,6 +142,8 @@ export default function App() {
     <Routes>
       <Route path="/auth-action" element={<AuthActionPage />} />
       <Route path="/verify/:code" element={<VerifyCertificatePage />} />
+      <Route path="/a-propos" element={<AboutPage />} />
+      <Route path="/confidentialite" element={<PrivacyPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/laboratoires" element={<Labs />} />
