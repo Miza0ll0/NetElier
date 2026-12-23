@@ -39,6 +39,7 @@ export default async function handler(req, res) {
     }
 
     if (method === 'DELETE') {
+      await sql`DELETE FROM user_events WHERE user_id = ${auth.user.id}`;
       await sql`DELETE FROM user_progress WHERE user_id = ${auth.user.id}`;
       await sql`DELETE FROM users WHERE id = ${auth.user.id}`;
       return sendJson(res, { deleted: true });

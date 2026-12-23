@@ -1,3 +1,5 @@
+import { trackActivityEvent } from './activity';
+
 export function downloadCertificate(name: string): void {
   const safeName = (name || 'Apprenant').replace(/[()\\]/g, '');
   const date = new Date().toLocaleDateString('fr-FR', {
@@ -28,6 +30,7 @@ export function downloadCertificate(name: string): void {
   a.download = 'certificat-netelier.pdf';
   a.click();
   URL.revokeObjectURL(url);
+  trackActivityEvent('certificate_downloaded', 'certificat-netelier.pdf', { name: safeName });
 }
 
 function buildContent(lines: string[]): string {

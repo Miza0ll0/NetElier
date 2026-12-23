@@ -29,6 +29,9 @@ async function runSchema(sql) {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT`;
   await sql`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS users_firebase_uid_key ON users (firebase_uid)`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS total_active_seconds INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_path TEXT`;
   await sql`
     CREATE TABLE IF NOT EXISTS user_progress (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -36,6 +39,18 @@ async function runSchema(sql) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS user_events (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      page_or_resource TEXT,
+      duration_seconds INTEGER,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS user_events_user_created_idx ON user_events (user_id, created_at DESC)`;
 }
 
 export function ensureSchema(sql) {

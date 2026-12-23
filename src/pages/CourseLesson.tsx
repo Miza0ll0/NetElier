@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { getLessonById, type CourseAction, type CourseTrackId } from '../data/courses';
 import { useProgress } from '../lib/progress';
+import { trackActivityEvent } from '../lib/activity';
 
 const TRACK_LABEL: Record<CourseTrackId, string> = {
   reseau: 'Réseau & CCNA',
@@ -58,6 +60,11 @@ export default function CourseLesson() {
   const found = getLessonById(lessonId);
   const progress = useProgress();
   const { setNote, notes } = progress;
+  const currentLessonId = found?.lesson.id ?? '';
+
+  useEffect(() => {
+    if (currentLessonId) trackActivityEvent('lesson_opened', currentLessonId);
+  }, [currentLessonId]);
 
   if (!found) return <Navigate to="/cours" replace />;
 
@@ -187,7 +194,11 @@ export default function CourseLesson() {
         <button
           type="button"
           className={`btn ${done ? 'btn-secondary' : 'btn-primary'}`}
-          onClick={() => progress.markLessonDone(lesson.id)}
+          onClick={() => {
+            if (done) return;
+            trackActivityEvent('lesson_completed', lesson.id);
+            progress.markLessonDone(lesson.id);
+          }}
           disabled={done}
         >
           {done ? (

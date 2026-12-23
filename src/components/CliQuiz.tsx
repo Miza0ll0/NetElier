@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Check, CircleHelp, RotateCcw, Terminal, Trophy, X } from 'lucide-react';
 import { createQuizSession, quizQuestions, type QuizSessionQuestion } from '../data/quiz';
 import { useProgress } from '../lib/progress';
+import { trackActivityEvent } from '../lib/activity';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const SEEN_KEY = 'netelier:quiz:seen:v1';
@@ -60,6 +61,7 @@ export default function CliQuiz() {
     if (selected === null) return;
     if (index + 1 >= quiz.length) {
       recordQuiz(score, quiz.length, missed);
+      trackActivityEvent('quiz_attempt', 'quiz-cli', { score, total: quiz.length });
       setFinished(true);
       return;
     }

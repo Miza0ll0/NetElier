@@ -45,14 +45,37 @@ export default async function handler(req, res) {
       if (targetId === auth.user.id) {
         return sendJson(res, { error: 'cannot_delete_self' }, 400);
       }
+      await sql`DELETE FROM user_events WHERE user_id = ${targetId}`;
       await sql`DELETE FROM user_progress WHERE user_id = ${targetId}`;
       const deleted = await sql`DELETE FROM users WHERE id = ${targetId} RETURNING id`;
       if (deleted.length === 0) return sendJson(res, { error: 'not_found' }, 404);
       return sendJson(res, { deleted: true, id: targetId });
     }
 
+    const activityFor = Number(req.query?.activityFor ?? req.query?.activityUserId);
+    if (Number.isInteger(activityFor) && activityFor > 0) {
+      const events = await sql`
+        SELECT id, event_type, page_or_resource, duration_seconds, metadata, created_at
+        FROM user_events
+        WHERE user_id = ${activityFor}
+        ORDER BY created_at DESC
+        LIMIT 20
+      `;
+      return sendJson(res, {
+        events: events.map((event) => ({
+          id: event.id,
+          eventType: event.event_type,
+          resource: event.page_or_resource ?? null,
+          durationSeconds: event.duration_seconds ?? null,
+          metadata: isPlainObject(event.metadata) ? event.metadata : {},
+          createdAt: event.created_at,
+        })),
+      });
+    }
+
     const rows = await sql`
       SELECT u.id, u.name, u.email, u.is_admin, u.created_at, u.last_login_at, u.firebase_uid,
+             u.total_active_seconds, u.last_seen_at, u.last_path,
              p.data AS progress, p.updated_at AS progress_updated_at
       FROM users u
       LEFT JOIN user_progress p ON p.user_id = u.id
@@ -69,6 +92,9 @@ export default async function handler(req, res) {
         isAdmin: Boolean(row.is_admin),
         createdAt: row.created_at,
         lastLoginAt: row.last_login_at,
+        totalActiveSeconds: Number(row.total_active_seconds ?? 0),
+        lastSeenAt: row.last_seen_at ?? null,
+        lastPath: row.last_path ?? null,
         labs: countEntries(progress.labs),
         lessons: countEntries(progress.lessons),
         tickets: countEntries(progress.tickets),

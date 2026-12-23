@@ -101,6 +101,7 @@ export default async function handler(req, res) {
         const requesterRows = await sql`SELECT id FROM users WHERE firebase_uid = ${requesterUid} LIMIT 1`;
         const requesterNeonId = requesterRows[0]?.id;
         if (isAdmin || requesterNeonId === requestedId) {
+          await sql`DELETE FROM user_events WHERE user_id = ${requestedId}`;
           await sql`DELETE FROM user_progress WHERE user_id = ${requestedId}`;
           const deleted = await sql`DELETE FROM users WHERE id = ${requestedId} RETURNING id`;
           if (deleted.length === 0) return sendJson(res, { error: 'not_found' }, 404);
@@ -133,6 +134,7 @@ export default async function handler(req, res) {
     if (sql) {
       try {
         await ensureSchema(sql);
+        await sql`DELETE FROM user_events WHERE user_id IN (SELECT id FROM users WHERE firebase_uid = ${targetUid})`;
         await sql`DELETE FROM user_progress WHERE user_id IN (SELECT id FROM users WHERE firebase_uid = ${targetUid})`;
         await sql`DELETE FROM users WHERE firebase_uid = ${targetUid}`;
       } catch (error) {

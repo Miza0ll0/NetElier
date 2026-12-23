@@ -29,6 +29,7 @@ import { linuxRooms } from '../data/linuxRooms';
 import { getLessonById } from '../data/courses';
 import { useProgress } from '../lib/progress';
 import { useAuth } from '../lib/auth';
+import { useActivityHeartbeat } from '../lib/activity';
 
 interface NavItem {
   to: string;
@@ -184,6 +185,7 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const completedLabs = labs.filter((lab) => isLabDone(lab.id)).length;
   const crumbs = getCrumbs(pathname);
+  useActivityHeartbeat(pathname, Boolean(user));
 
   useEffect(() => {
     setDrawerOpen(false);

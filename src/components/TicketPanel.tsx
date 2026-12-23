@@ -14,6 +14,7 @@ import {
 import type { NetworkState, Ticket, TicketPriority } from '../types';
 import { getTicketById } from '../data/tickets';
 import { useProgress } from '../lib/progress';
+import { trackActivityEvent } from '../lib/activity';
 import { DifficultyBadge } from './LabCard';
 
 const PRIORITY_CLASS: Record<TicketPriority, string> = {
@@ -43,8 +44,10 @@ export default function TicketPanel({ ticket, state, onReset }: TicketPanelProps
   const nextTicket = getTicketById(ticket.nextTicketId);
 
   useEffect(() => {
-    if (allDone) markTicketComplete(ticket.id);
-  }, [allDone, ticket.id, markTicketComplete]);
+    if (!allDone) return;
+    markTicketComplete(ticket.id);
+    trackActivityEvent('ticket_solved', ticket.id, { number: ticket.number });
+  }, [allDone, ticket.id, ticket.number, markTicketComplete]);
 
   const handleReset = () => {
     if (window.confirm('Réinitialiser ce ticket ? Les configurations en cours seront perdues.')) {
