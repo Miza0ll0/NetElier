@@ -1,7 +1,10 @@
 {
+  "id": "/",
   "name": "Netelier — L'atelier réseau",
   "short_name": "Netelier",
+  "description": "Netelier — L'atelier réseau",
   "start_url": "/",
+  "orientation": "any",
   "display": "standalone",
   "background_color": "#090d0c",
   "theme_color": "#090d0c",
