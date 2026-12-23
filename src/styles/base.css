@@ -584,6 +584,51 @@ pre,
   min-width: 0;
 }
 
+.site-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  padding: 18px 28px 22px;
+  border-top: 1px solid var(--line);
+  background: rgba(7, 11, 18, 0.35);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.site-credit strong {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.site-credit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-weight: 500;
+  transition: color 0.18s ease;
+}
+
+.site-credit a:hover,
+.site-credit a:focus-visible {
+  color: var(--lime);
+}
+
+.site-credit a svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+@media (max-width: 760px) {
+  .site-credit {
+    padding: 16px 18px 20px;
+    text-align: center;
+  }
+}
+
 .drawer-layer {
   position: fixed;
   inset: 0;

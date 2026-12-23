@@ -634,6 +634,107 @@ function drawSignature(ctx: CanvasRenderingContext2D, cx: number, topY: number):
   ctx.restore();
 }
 
+interface SignatureImage {
+  source: HTMLCanvasElement;
+  width: number;
+  height: number;
+}
+
+let signatureImagePromise: Promise<SignatureImage | null> | null = null;
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image_load_failed'));
+    img.src = src;
+  });
+}
+
+/**
+ * Charge public/signature.png en Data URL (Base64), retire le fond clair,
+ * teinte la signature en vert néon et recadre sur l'encre utile.
+ */
+async function loadSignatureImage(): Promise<SignatureImage | null> {
+  if (signatureImagePromise) return signatureImagePromise;
+  signatureImagePromise = (async () => {
+    try {
+      const response = await fetch('/signature.png', { cache: 'force-cache' });
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/')) return null;
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('signature_read_failed'));
+        reader.readAsDataURL(blob);
+      });
+      if (!dataUrl.startsWith('data:image/')) return null;
+      const image = await loadImageElement(dataUrl);
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      if (!width || !height) return null;
+
+      const work = document.createElement('canvas');
+      work.width = width;
+      work.height = height;
+      const workCtx = work.getContext('2d');
+      if (!workCtx) return null;
+      workCtx.drawImage(image, 0, 0, width, height);
+
+      const pixels = workCtx.getImageData(0, 0, width, height);
+      const data = pixels.data;
+      const lime = { r: 163, g: 230, b: 53 };
+      let minX = width;
+      let minY = height;
+      let maxX = -1;
+      let maxY = -1;
+
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+        const ink = Math.max(0, Math.min(1, (242 - luminance) / 190));
+        const alpha = (data[i + 3] / 255) * ink;
+        if (alpha < 0.06) {
+          data[i + 3] = 0;
+          continue;
+        }
+        data[i] = lime.r;
+        data[i + 1] = lime.g;
+        data[i + 2] = lime.b;
+        data[i + 3] = Math.round(alpha * 255);
+        const pixel = i / 4;
+        const px = pixel % width;
+        const py = Math.floor(pixel / width);
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+      workCtx.putImageData(pixels, 0, 0);
+      if (maxX < minX || maxY < minY) return null;
+
+      const pad = 4;
+      const cropX = Math.max(0, minX - pad);
+      const cropY = Math.max(0, minY - pad);
+      const cropW = Math.min(width, maxX + pad + 1) - cropX;
+      const cropH = Math.min(height, maxY + pad + 1) - cropY;
+      const cropped = document.createElement('canvas');
+      cropped.width = cropW;
+      cropped.height = cropH;
+      const croppedCtx = cropped.getContext('2d');
+      if (!croppedCtx) return null;
+      croppedCtx.drawImage(work, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+      return { source: cropped, width: cropW, height: cropH };
+    } catch {
+      return null;
+    }
+  })();
+  return signatureImagePromise;
+}
+
 async function createQrImage(text: string): Promise<HTMLImageElement> {
   const dataUrl = await QRCode.toDataURL(text, {
     errorCorrectionLevel: 'M',
@@ -653,6 +754,7 @@ function drawFooter(
   ctx: CanvasRenderingContext2D,
   data: CertificateData,
   qrImage: HTMLImageElement,
+  signature: SignatureImage | null,
 ): void {
   const left = 108;
   const right = BASE_W - 108;
@@ -684,20 +786,33 @@ function drawFooter(
   ctx.fillText('Certificat délivré électroniquement', left, 1028);
   ctx.restore();
 
-  // Signature.
+  // Signature du fondateur.
   const center = BASE_W / 2;
-  drawSignature(ctx, center, 922);
+  if (signature) {
+    const maxW = 268;
+    const maxH = 76;
+    const ratio = Math.min(maxW / signature.width, maxH / signature.height);
+    const drawW = signature.width * ratio;
+    const drawH = signature.height * ratio;
+    ctx.save();
+    ctx.shadowColor = 'rgba(163, 230, 53, 0.35)';
+    ctx.shadowBlur = 12;
+    ctx.drawImage(signature.source, center - drawW / 2, 1006 - drawH, drawW, drawH);
+    ctx.restore();
+  } else {
+    drawSignature(ctx, center, 922);
+  }
   ctx.fillStyle = 'rgba(163, 230, 53, 0.32)';
-  ctx.fillRect(center - 118, 1012, 236, 1.2);
+  ctx.fillRect(center - 140, 1016, 280, 1.2);
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `600 18px ${FONT_DISPLAY}`;
+  fitFont(ctx, 'Andriatantely Ny Anja Misaël', 600, 20, 13, 360, FONT_DISPLAY);
   ctx.fillStyle = COLORS.text;
-  ctx.fillText("L'équipe Netelier", center, 1040);
-  ctx.font = `600 10.5px ${FONT_MONO}`;
+  ctx.fillText('Andriatantely Ny Anja Misaël', center, 1046);
+  ctx.font = `500 12.5px ${FONT_SANS}`;
   ctx.fillStyle = COLORS.muted;
-  drawTrackedText(ctx, 'SIGNATURE AUTORISÉE', center, 1064, 2, 'center');
+  ctx.fillText('Fondateur — Netelier', center, 1070);
   ctx.restore();
 
   // Bloc QR code.
@@ -755,9 +870,10 @@ export async function renderCertificateCanvas(
   scale = 1,
 ): Promise<HTMLCanvasElement> {
   await ensureFonts();
-  const qrImage = await createQrImage(
-    data.verificationUrl || `${CERTIFICATE_SITE_URL}/verify/${data.code}`,
-  );
+  const [qrImage, signature] = await Promise.all([
+    createQrImage(data.verificationUrl || `${CERTIFICATE_SITE_URL}/verify/${data.code}`),
+    loadSignatureImage(),
+  ]);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(BASE_W * scale);
@@ -771,7 +887,7 @@ export async function renderCertificateCanvas(
   drawHeader(ctx, data);
   drawBody(ctx, data);
   drawMetrics(ctx, data);
-  drawFooter(ctx, data, qrImage);
+  drawFooter(ctx, data, qrImage, signature);
   return canvas;
 }
 
