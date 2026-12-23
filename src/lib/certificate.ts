@@ -694,8 +694,8 @@ async function loadSignatureImage(): Promise<SignatureImage | null> {
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
-        const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-        const ink = Math.max(0, Math.min(1, (242 - luminance) / 190));
+        // Fond blanc → transparent ; l'encre colorée ou sombre est conservée.
+        const ink = (255 - Math.min(r, g, b)) / 255;
         const alpha = (data[i + 3] / 255) * ink;
         if (alpha < 0.06) {
           data[i + 3] = 0;
@@ -789,8 +789,8 @@ function drawFooter(
   // Signature du fondateur.
   const center = BASE_W / 2;
   if (signature) {
-    const maxW = 268;
-    const maxH = 76;
+    const maxW = 300;
+    const maxH = 80;
     const ratio = Math.min(maxW / signature.width, maxH / signature.height);
     const drawW = signature.width * ratio;
     const drawH = signature.height * ratio;
