@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { LogoMark } from '../components/Logo';
 import { useAuth } from '../lib/auth';
+import InstallAppButton from '../components/InstallAppButton';
 
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials: 'E-mail ou mot de passe incorrect.',
@@ -307,6 +308,8 @@ export default function AuthPage() {
             )}
           </form>
         )}
+
+        <InstallAppButton variant="banner" />
       </div>
     </div>
   );

@@ -19,6 +19,7 @@ import { totalLessons } from '../data/courses';
 import { useProgress } from '../lib/progress';
 import LabCard from '../components/LabCard';
 import { Logo } from '../components/Logo';
+import InstallAppButton from '../components/InstallAppButton';
 
 const HERO_LINES: { prompt: string; text: string; tone: 'cmd' | 'out' | 'ok' | 'dim' }[] = [
   { prompt: 'SW1#', text: 'configure terminal', tone: 'cmd' },
@@ -71,6 +72,7 @@ export default function Home() {
                 Ouvrir le premier lab
                 <ArrowRight size={17} />
               </Link>
+              <InstallAppButton variant="full" />
               <Link to="/cours" className="btn btn-ghost btn-lg">
                 <GraduationCap size={15} />
                 Voir les cours (4 écoles)

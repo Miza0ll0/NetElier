@@ -31,6 +31,7 @@ import { getLessonById } from '../data/courses';
 import { useProgress } from '../lib/progress';
 import { useAuth } from '../lib/auth';
 import { useActivityHeartbeat } from '../lib/activity';
+import InstallAppButton from './InstallAppButton';
 
 interface NavItem {
   to: string;
@@ -147,6 +148,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
 
+      <div className="sidebar-install">
+        <InstallAppButton variant="compact" />
+      </div>
+
       <div className="sidebar-spacer" />
 
       <Link to="/parcours" className="sidebar-progress" onClick={onNavigate}>
@@ -232,6 +237,7 @@ export default function Layout() {
             ))}
           </div>
           <div className="topbar-meta">
+            <InstallAppButton variant="compact" className="topbar-install" />
             <span className="topbar-chip">
               <ShieldCheck size={14} />
               {user?.name ?? 'Compte'}
@@ -261,6 +267,7 @@ export default function Layout() {
           <nav className="site-credit-links" aria-label="Informations sur Netelier">
             <Link to="/a-propos">À propos</Link>
             <Link to="/confidentialite">Confidentialité</Link>
+            <InstallAppButton variant="compact" />
           </nav>
           <a
             href="https://github.com/Miza0ll0/NetElier"

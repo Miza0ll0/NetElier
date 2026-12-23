@@ -1,0 +1,176 @@
+/* ------------------------------ Installation PWA ----------------------- */
+
+.btn-install {
+  background: linear-gradient(135deg, #c9f15a 0%, #a3e635 100%);
+  color: #0a1205;
+  border-color: rgba(163, 230, 53, 0.4);
+  box-shadow: 0 8px 26px -10px rgba(163, 230, 53, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.btn-install:hover {
+  background: linear-gradient(135deg, #d6ff7a, #b4f24a);
+  box-shadow: 0 10px 30px -8px rgba(163, 230, 53, 0.6);
+}
+
+.btn-install-ghost {
+  border-color: rgba(163, 230, 53, 0.3);
+  background: rgba(163, 230, 53, 0.08);
+  color: #dcf5a0;
+}
+
+.btn-install-ghost:hover {
+  border-color: rgba(163, 230, 53, 0.5);
+  background: rgba(163, 230, 53, 0.14);
+  color: #f0ffd0;
+}
+
+.install-compact {
+  gap: 6px;
+}
+
+.install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(163, 230, 53, 0.22);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(163, 230, 53, 0.08), rgba(12, 17, 16, 0.7));
+}
+
+.install-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.install-banner-icon {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(163, 230, 53, 0.12);
+  color: #a3e635;
+}
+
+.install-banner-copy strong {
+  display: block;
+  color: #eef8e8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.install-banner-copy span {
+  display: block;
+  color: #9fb0a6;
+  font-size: 12px;
+}
+
+.install-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(3, 6, 11, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+.install-modal {
+  position: relative;
+  width: min(360px, 100%);
+  padding: 24px 22px 20px;
+  border: 1px solid rgba(163, 230, 53, 0.25);
+  border-radius: 18px;
+  background: linear-gradient(170deg, rgba(163, 230, 53, 0.06), #0d1514 40%, #090d0c);
+  box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.8);
+  color: var(--text);
+  text-align: center;
+}
+
+.install-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.install-modal-close:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.install-modal-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 12px;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(163, 230, 53, 0.12);
+  color: #a3e635;
+}
+
+.install-modal-title {
+  margin: 0 0 8px;
+  color: #f4f9f2;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.install-modal-text {
+  margin: 0 0 14px;
+  color: #b9c8bf;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.install-modal-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.install-modal-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(163, 230, 53, 0.14);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #cfe0d4;
+  font-size: 13px;
+}
+
+.install-step-icon {
+  display: grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(163, 230, 53, 0.12);
+  color: #a3e635;
+}
+
+.install-modal-steps strong {
+  color: #f4f9f2;
+}
