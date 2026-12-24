@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { RotateCcw, Terminal as TerminalIcon, Zap } from 'lucide-react';
 import type { ConsoleLine, ParcoursMission } from '../../data/parcours/types';
 import { createInitialState, executeMissionCommand, getMissionPrompt } from '../../lib/parcoursEngine';
+import { completeForTab } from '../../lib/parcoursCompletion';
 
 interface ParcoursTerminalProps {
   mission: ParcoursMission;
@@ -95,7 +96,47 @@ export default function ParcoursTerminal({ mission, onDoneChecks, onReset }: Par
     });
   };
 
+  const completeInput = (value: string, cursor: number) => {
+    const result = completeForTab(mission, simState, value, cursor);
+    if (result.matches.length === 0) {
+      window.requestAnimationFrame(() => {
+        const field = inputRef.current;
+        if (!field) return;
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(cursor, cursor);
+      });
+      return;
+    }
+
+    setInput(result.input);
+    setHistoryPos(null);
+    if (result.suggestionLines.length > 0) {
+      setLines((previous) => [
+        ...previous,
+        ...result.suggestionLines.map((text) => ({ text, tone: 'info' as const })),
+      ]);
+    }
+
+    window.requestAnimationFrame(() => {
+      const field = inputRef.current;
+      if (field) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(result.cursor, result.cursor);
+      }
+      const element = scrollRef.current;
+      if (element) element.scrollTop = element.scrollHeight;
+    });
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      completeInput(
+        event.currentTarget.value,
+        event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+      );
+      return;
+    }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       if (history.length === 0) return;
@@ -170,6 +211,22 @@ export default function ParcoursTerminal({ mission, onDoneChecks, onReset }: Par
           </div>
         </div>
       )}
+
+      <div className="pc-mobile-complete">
+        <button
+          type="button"
+          className="pc-mobile-complete-btn"
+          onClick={() => {
+            const field = inputRef.current;
+            completeInput(field?.value ?? input, field?.selectionStart ?? input.length);
+          }}
+          aria-label="Compléter la commande avec la touche Tab"
+          title="Compléter la commande (Tab)"
+        >
+          <kbd>Tab</kbd>
+          Compléter la commande
+        </button>
+      </div>
 
       <div
         className="pc-terminal-scroll"
