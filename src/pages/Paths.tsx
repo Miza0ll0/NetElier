@@ -1,524 +1,466 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Boxes,
+  BookOpen,
   Check,
-  CircleHelp,
+  ChevronDown,
+  ChevronUp,
   Clock,
   GraduationCap,
   Layers,
-  ShieldAlert,
+  Network,
+  Play,
+  RotateCcw,
+  Server,
+  ShieldCheck,
+  Sparkles,
   Target,
-  Terminal,
   Trophy,
-  Wrench,
 } from 'lucide-react';
-import { labs } from '../data/labs';
-import { allLessons, totalLessons } from '../data/courses';
-import { linuxRooms } from '../data/linuxRooms';
-import { tickets } from '../data/tickets';
-import { cyberRooms, totalCyberPoints } from '../data/cyber';
-import type { Lab } from '../types';
-import { DifficultyBadge } from '../components/LabCard';
-import AccountCard from '../components/AccountCard';
-import { useProgress } from '../lib/progress';
-import { useAuth } from '../lib/auth';
+import {
+  findMissionLocation,
+  flattenMissions,
+  getTrack,
+  moduleStats,
+  parcoursTracks,
+  trackStats,
+  type ParcoursId,
+  type ParcoursTrack,
+} from '../data/parcours';
+import type { ParcoursMission } from '../data/parcours/types';
+import {
+  getMissionChecks,
+  loadParcoursProgress,
+  saveParcoursProgress,
+  type ParcoursProgress,
+} from '../lib/parcours';
+import MissionWorkspace from '../components/parcours/MissionWorkspace';
+import CheatSheet from '../components/parcours/CheatSheet';
 import CertificateModal from '../components/CertificateModal';
 
-interface PathLabStepProps {
-  lab: Lab;
-  index: number;
-}
+const ALL_MISSIONS = flattenMissions();
+const TOTAL_MISSIONS = ALL_MISSIONS.length;
+const TOTAL_MODULES = parcoursTracks.reduce((sum, track) => sum + track.modules.length, 0);
+const TOTAL_LESSON_COMMANDS = parcoursTracks.reduce(
+  (trackSum, track) =>
+    trackSum +
+    track.modules.reduce((moduleSum, module) => moduleSum + module.lesson.commands.length, 0),
+  0,
+);
 
-function PathLabStep({ lab, index }: PathLabStepProps) {
-  const { isLabDone } = useProgress();
-  const done = isLabDone(lab.id);
+const TRACK_ICONS = {
+  server: Server,
+  network: Network,
+  shield: ShieldCheck,
+} as const;
 
-  return (
-    <Link to={`/laboratoires/${lab.id}`} className={`path-step path-lab-step ${done ? 'is-done' : ''}`}>
-      <span className="path-step-bullet">{done ? <Check size={15} strokeWidth={3} /> : index + 1}</span>
-      <div className="path-step-body">
-        <div className="path-step-top">
-          <DifficultyBadge difficulty={lab.difficulty} />
-          <span className="path-step-duration">
-            <Clock size={12} />
-            {lab.duration}
-          </span>
-        </div>
-        <h4>{lab.title}</h4>
-        <p>{lab.tagline}</p>
-        <span className="path-step-meta">
-          <Target size={13} />
-          {lab.objectives.length} objectifs
-          {done ? ' · terminé' : ''}
-        </span>
-      </div>
-      <ArrowRight size={16} className="path-step-arrow" />
-    </Link>
-  );
-}
+const SIMULATOR_LABEL: Record<ParcoursMission['simulator'], string> = {
+  shell: 'Terminal Bash',
+  powershell: 'PowerShell',
+  cisco: 'Cisco IOS',
+  ad: 'Active Directory',
+  subnet: 'Subnetting',
+  investigation: 'Analyse de logs',
+};
 
-function courseTracksDone(isLessonDone: (id: string) => boolean): number {
-  return allLessons.filter((lesson) => isLessonDone(lesson.id)).length;
-}
+const PRIORITY_CLASS: Record<ParcoursMission['priority'], string> = {
+  Critique: 'priority-critical',
+  Haute: 'priority-high',
+  Moyenne: 'priority-medium',
+};
 
-function labIds(ids: string[]): Lab[] {
-  return ids
-    .map((id) => labs.find((lab) => lab.id === id))
-    .filter((lab): lab is Lab => Boolean(lab));
+type ParcoursTab = 'parcours' | 'cheatsheet';
+
+function trackModuleCount(track: ParcoursTrack): number {
+  return track.modules.length;
 }
 
 export default function Paths() {
-  const { user } = useAuth();
-  const {
-    isLabDone,
-    isTicketDone,
-    isCyberRoomDone,
-    quizBest,
-    quizTotal,
-    quizAttempts,
-    subnetCorrect,
-    subnetAnswered,
-    subnetBestStreak,
-    isLessonDone,
-    syncNow,
-  } = useProgress();
+  const [tab, setTab] = useState<ParcoursTab>('parcours');
+  const [trackId, setTrackId] = useState<ParcoursId>('systeme');
+  const [openModuleId, setOpenModuleId] = useState<string>(parcoursTracks[0].modules[0].id);
+  const [activeMissionId, setActiveMissionId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ParcoursProgress>(() => loadParcoursProgress());
   const [certificateOpen, setCertificateOpen] = useState(false);
-  const [certificatePreparing, setCertificatePreparing] = useState(false);
 
-  const completed = labs.filter((lab) => isLabDone(lab.id)).length;
-  const percent = Math.round((completed / labs.length) * 100);
-  const nextLab = labs.find((lab) => !isLabDone(lab.id)) ?? labs[0];
-  const allLabsDone = completed === labs.length;
-  const subnetAccuracy = subnetAnswered > 0 ? Math.round((subnetCorrect / subnetAnswered) * 100) : 0;
-  const ticketsDone = tickets.filter((ticket) => isTicketDone(ticket.id)).length;
-  const cyberDone = cyberRooms.filter((room) => isCyberRoomDone(room.id)).length;
-  const cyberEarned = cyberRooms
-    .filter((room) => isCyberRoomDone(room.id))
-    .reduce((sum, room) => sum + room.points, 0);
-  const lessonsDone = courseTracksDone(isLessonDone);
-  const linuxDone = linuxRooms.filter((room) => isCyberRoomDone(room.id)).length;
+  const selectedTrack = getTrack(trackId);
+  const selectedStats = trackStats(selectedTrack, progress.completed);
 
-  const openCertificate = async () => {
-    if (certificatePreparing) return;
-    if (allLabsDone && !user?.isAdmin) {
-      setCertificatePreparing(true);
-      try {
-        await syncNow();
-      } finally {
-        setCertificatePreparing(false);
-      }
-    }
-    setCertificateOpen(true);
+  const globalDone = ALL_MISSIONS.filter((location) => progress.completed[location.mission.id]).length;
+  const globalPercent = TOTAL_MISSIONS > 0 ? Math.round((globalDone / TOTAL_MISSIONS) * 100) : 0;
+
+  const nextUncompleted = ALL_MISSIONS.find((location) => !progress.completed[location.mission.id]);
+  const lastLocation = progress.lastMissionId ? findMissionLocation(progress.lastMissionId) : null;
+  const resumeLocation = useMemo(() => {
+    if (lastLocation && !progress.completed[lastLocation.mission.id]) return lastLocation;
+    return nextUncompleted ?? lastLocation ?? ALL_MISSIONS[0];
+  }, [lastLocation, nextUncompleted, progress.completed]);
+
+  const markMissionComplete = useCallback((missionId: string) => {
+    setProgress((previous) => {
+      if (previous.completed[missionId]) return previous;
+      const next: ParcoursProgress = {
+        ...previous,
+        completed: { ...previous.completed, [missionId]: new Date().toISOString() },
+      };
+      saveParcoursProgress(next);
+      return next;
+    });
+  }, []);
+
+  const openMission = (missionId: string) => {
+    const location = findMissionLocation(missionId);
+    if (!location) return;
+    setTab('parcours');
+    setTrackId(location.track.id);
+    setOpenModuleId(location.module.id);
+    setActiveMissionId(missionId);
+    setProgress((previous) => {
+      const next: ParcoursProgress = { ...previous, lastMissionId: missionId };
+      saveParcoursProgress(next);
+      return next;
+    });
+    window.scrollTo({ top: 0 });
   };
 
+  const selectTrack = (nextTrack: ParcoursTrack) => {
+    setTrackId(nextTrack.id);
+    setOpenModuleId(nextTrack.modules[0].id);
+  };
+
+  const resetProgress = () => {
+    if (!window.confirm('Réinitialiser toute la progression des parcours pratiques ?')) return;
+    const empty: ParcoursProgress = { completed: {} };
+    saveParcoursProgress(empty);
+    setProgress(empty);
+  };
+
+  const activeLocation = activeMissionId ? findMissionLocation(activeMissionId) : null;
+
+  if (activeLocation) {
+    const nextLocation = ALL_MISSIONS[activeLocation.index + 1] ?? null;
+    return (
+      <div className="page parcours-page pc-page-workspace">
+        <MissionWorkspace
+          key={activeLocation.mission.id}
+          mission={activeLocation.mission}
+          trackTitle={activeLocation.track.title}
+          moduleNumber={activeLocation.module.number}
+          moduleTitle={activeLocation.module.title}
+          isCompleted={Boolean(progress.completed[activeLocation.mission.id])}
+          onBack={() => {
+            setActiveMissionId(null);
+            setTab('parcours');
+            setTrackId(activeLocation.track.id);
+            setOpenModuleId(activeLocation.module.id);
+            window.scrollTo({ top: 0 });
+          }}
+          onComplete={markMissionComplete}
+          onNext={nextLocation ? () => openMission(nextLocation.mission.id) : null}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="page paths-page">
-      <header className="page-head paths-head">
-        <div className="page-head-copy">
-          <span className="eyebrow">Parcours conseillé</span>
-          <h1>Du premier VLAN au dépannage.</h1>
+    <div className="page parcours-page">
+      <header className="pc-hero">
+        <div className="pc-hero-copy">
+          <span className="pc-eyebrow">
+            <Sparkles size={13} />
+            Plateforme d’entraînement pratique
+          </span>
+          <h1>
+            Apprendre en administrant,
+            <span> pas en regardant.</span>
+          </h1>
           <p>
-            Une feuille de route simple : comprendre l’adressage, maîtriser les commutateurs,
-            apprendre à router, filtrer, dépanner des incidents réels puis s’entraîner en
-            cybersécurité. Chaque étape est indépendante et toujours gratuite.
+            3 parcours métiers, {TOTAL_MODULES} modules, {TOTAL_MISSIONS} missions guidées et leurs
+            simulateurs dans le navigateur. Aucune machine virtuelle à installer : un ticket, un
+            terminal, une preuve de réussite.
           </p>
-        </div>
-        <div className="paths-head-card">
-          <div className="paths-head-card-top">
-            <span>Votre avancement</span>
-            <strong>{percent}%</strong>
-          </div>
-          <div className="progress-track">
-            <span style={{ width: `${percent}%` }} />
-          </div>
-          <Link to={`/laboratoires/${nextLab.id}`} className="btn btn-primary btn-small">
-            {allLabsDone ? 'Revoir un lab' : 'Continuer le parcours'}
-            <ArrowRight size={14} />
-          </Link>
-          <div className="certificate-encart" style={{ marginTop: 12 }}>
-            <span
-              className="certificate-badge"
-              style={{
-                display: 'inline-block',
-                padding: '2px 8px',
-                borderRadius: 999,
-                border: '1px solid var(--line-strong)',
-                fontSize: 12,
-                marginBottom: 6,
-              }}
-            >
-              Certificat de réussite
+          <div className="pc-hero-stats">
+            <span>
+              <strong>{TOTAL_MISSIONS}</strong> missions
             </span>
-            {!allLabsDone && !user?.isAdmin && (
-              <p style={{ margin: '6px 0', fontSize: 13 }}>
-                Terminez tous les labs (100 %) pour débloquer votre certificat officiel et vérifiable.
-              </p>
-            )}
+            <span>
+              <strong>{TOTAL_MODULES}</strong> modules
+            </span>
+            <span>
+              <strong>{TOTAL_LESSON_COMMANDS}</strong> commandes expliquées
+            </span>
+          </div>
+        </div>
+
+        <div className="pc-hero-card">
+          <div className="pc-hero-card-top">
+            <span>Progression globale</span>
+            <strong>{globalPercent}%</strong>
+          </div>
+          <div className="pc-progress-track">
+            <span style={{ width: `${globalPercent}%` }} />
+          </div>
+          <p>
+            <Check size={13} />
+            {globalDone} / {TOTAL_MISSIONS} missions validées · sauvegarde locale automatique
+          </p>
+          <div className="pc-hero-actions">
             <button
               type="button"
-              className="btn btn-ghost btn-small"
-              disabled={(!allLabsDone && !user?.isAdmin) || certificatePreparing}
-              onClick={() => void openCertificate()}
+              className="pc-btn pc-btn-primary"
+              onClick={() => resumeLocation && openMission(resumeLocation.mission.id)}
             >
-              {user?.isAdmin && !allLabsDone
-                ? 'Aperçu du certificat (Admin)'
-                : allLabsDone
-                  ? certificatePreparing
-                    ? 'Préparation…'
-                    : 'Voir et télécharger mon certificat'
-                  : `Certificat verrouillé (${percent} %)`}
+              <Play size={15} />
+              {globalDone > 0 ? 'Reprendre' : 'Commencer le parcours'}
+            </button>
+            <button type="button" className="pc-btn pc-btn-ghost" onClick={() => setCertificateOpen(true)}>
+              <GraduationCap size={15} />
+              Certificat
             </button>
           </div>
+          {globalDone > 0 && (
+            <button type="button" className="pc-reset-progress" onClick={resetProgress}>
+              <RotateCcw size={12} />
+              Réinitialiser ma progression
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="path-overview">
-        <div className="path-overview-item">
-          <span className="path-overview-icon">
-            <Trophy size={17} />
-          </span>
-          <div>
-            <strong>
-              {completed} / {labs.length}
-            </strong>
-            <span>labs terminés</span>
-          </div>
-        </div>
-        <div className="path-overview-item">
-          <span className="path-overview-icon cyan">
-            <Layers size={17} />
-          </span>
-          <div>
-            <strong>{subnetAnswered > 0 ? `${subnetCorrect}/${subnetAnswered}` : '—'}</strong>
-            <span>
-              sous-réseaux réussis{subnetAnswered > 0 ? ` · ${subnetAccuracy}%` : ' · à commencer'}
-            </span>
-          </div>
-        </div>
-        <div className="path-overview-item">
-          <span className="path-overview-icon violet">
-            <CircleHelp size={17} />
-          </span>
-          <div>
-            <strong>{quizAttempts > 0 ? `${quizBest}/${quizTotal || 8}` : '—'}</strong>
-            <span>meilleur score au quiz CLI</span>
-          </div>
-        </div>
+      <div className="pc-tabs" role="tablist" aria-label="Sections des parcours">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'parcours'}
+          className={`pc-tab ${tab === 'parcours' ? 'is-active' : ''}`}
+          onClick={() => setTab('parcours')}
+        >
+          <Target size={15} />
+          Parcours pratiques
+          <span>{TOTAL_MISSIONS}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'cheatsheet'}
+          className={`pc-tab ${tab === 'cheatsheet' ? 'is-active' : ''}`}
+          onClick={() => setTab('cheatsheet')}
+        >
+          <BookOpen size={15} />
+          Aide-mémoire
+          <span>Cheat Sheet</span>
+        </button>
       </div>
 
-      <AccountCard />
-
-      <div className="path-modules">
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">00</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Partir de zéro</span>
-              <h2>Les cours et les salles Linux</h2>
-              <p>
-                Quatre écoles (Réseau &amp; CCNA, Linux, Cybersécurité, Dépannage) avec des leçons
-                de 5 minutes qui se terminent toujours par un lab. Et un terminal Linux réaliste
-                pour s’entraîner à administrer un serveur.
-              </p>
-            </div>
-            <div className="path-tools">
-              <Link to="/cours" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${lessonsDone > 0 ? 'is-done' : ''}`}>
-                  {lessonsDone > 0 ? <Check size={15} strokeWidth={3} /> : <GraduationCap size={16} />}
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">
-                    {lessonsDone}/{totalLessons()} leçons · 4 écoles
+      {tab === 'cheatsheet' ? (
+        <CheatSheet />
+      ) : (
+        <>
+          <section className="pc-tracks" aria-label="Choisir un parcours métier">
+            {parcoursTracks.map((track) => {
+              const Icon = TRACK_ICONS[track.icon];
+              const stats = trackStats(track, progress.completed);
+              const active = track.id === selectedTrack.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  className={`pc-track-card accent-${track.accent} ${active ? 'is-active' : ''}`}
+                  onClick={() => selectTrack(track)}
+                  aria-pressed={active}
+                >
+                  <div className="pc-track-top">
+                    <span className="pc-track-icon">
+                      <Icon size={19} />
+                    </span>
+                    <span className="pc-track-number">Parcours {track.number}</span>
+                    {stats.percent === 100 && (
+                      <span className="pc-track-complete">
+                        <Trophy size={13} />
+                        100 %
+                      </span>
+                    )}
+                  </div>
+                  <h2>{track.title}</h2>
+                  <span className="pc-track-subtitle">{track.subtitle}</span>
+                  <p>{track.description}</p>
+                  <div className="pc-track-meta">
+                    <span>
+                      <Layers size={13} />
+                      {trackModuleCount(track)} modules
+                    </span>
+                    <span>
+                      <Target size={13} />
+                      {stats.total} missions
+                    </span>
+                  </div>
+                  <div className="pc-track-progress">
+                    <div className="pc-progress-track">
+                      <span style={{ width: `${stats.percent}%` }} />
+                    </div>
+                    <strong>{stats.percent}%</strong>
+                  </div>
+                  <span className="pc-track-cta">
+                    {active ? 'Parcours affiché' : 'Ouvrir ce parcours'}
+                    <ArrowRight size={14} />
                   </span>
-                  <h4>Cours &amp; labs</h4>
-                  <p>
-                    Réseau &amp; CCNA, Linux &amp; administration, cybersécurité, dépannage
-                    d’entreprise : le vocabulaire en 5 minutes, puis le lab juste après.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-              <Link to="/linux" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${linuxDone > 0 ? 'is-done' : ''}`}>
-                  {linuxDone > 0 ? <Check size={15} strokeWidth={3} /> : <Terminal size={16} />}
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">
-                    {linuxDone}/{linuxRooms.length} salles · terminal Linux simulé
-                  </span>
-                  <h4>Linux &amp; Administration</h4>
-                  <p>
-                    pwd, ls, cat, grep, pipes, permissions, ip a, ss -tulpn, ps aux : les commandes
-                    d’un administrateur système, sur des serveurs simulés.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-            </div>
-          </div>
-        </section>
+                </button>
+              );
+            })}
+          </section>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">01</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Échauffement</span>
-              <h2>Les fondamentaux</h2>
-              <p>
-                Avant de configurer, prenez les réflexes : découper un sous-réseau et reconnaître la
-                bonne commande.
-              </p>
-            </div>
-            <div className="path-tools">
-              <Link to="/entrainement/sous-reseaux" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${subnetAnswered > 0 ? 'is-done' : ''}`}>
-                  {subnetAnswered > 0 ? <Check size={15} strokeWidth={3} /> : <Layers size={16} />}
+          <section className="pc-selected-track">
+            <div className="pc-selected-head">
+              <div>
+                <span className="pc-eyebrow">Parcours {selectedTrack.number}</span>
+                <h2>{selectedTrack.title}</h2>
+                <p>{selectedTrack.subtitle}</p>
+              </div>
+              <div className="pc-selected-progress">
+                <span>
+                  {selectedStats.done}/{selectedStats.total} missions validées
                 </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">Atelier illimité</span>
-                  <h4>Sous-réseaux</h4>
-                  <p>
-                    Réseau, diffusion, plage utilisable : calculez juste, à votre rythme.
-                    {subnetAnswered > 0
-                      ? ` Meilleure série : ${subnetBestStreak}.`
-                      : ' Aucune question répondue pour le moment.'}
-                  </p>
+                <div className="pc-progress-track">
+                  <span style={{ width: `${selectedStats.percent}%` }} />
                 </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-              <Link to="/entrainement/quiz-cli" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${quizAttempts > 0 ? 'is-done' : ''}`}>
-                  {quizAttempts > 0 ? <Check size={15} strokeWidth={3} /> : <CircleHelp size={16} />}
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">8 questions</span>
-                  <h4>Quiz CLI</h4>
-                  <p>
-                    Choisissez la bonne commande et comprenez pourquoi les autres ne conviennent
-                    pas.
-                    {quizAttempts > 0
-                      ? ` Meilleur score : ${quizBest}/${quizTotal || 8}.`
-                      : ' Testez vos réflexes en deux minutes.'}
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
+              </div>
             </div>
-          </div>
-        </section>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">02</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Niveau 2</span>
-              <h2>Commutateurs &amp; VLAN</h2>
-              <p>
-                Isolez des services, faites traverser plusieurs VLAN sur un trunk et mettez en
-                service un commutateur neuf.
-              </p>
-            </div>
-            <div className="path-steps">
-              {labIds(['isolation-vlan', 'trunk-8021q', 'mise-en-service']).map((lab, index) => (
-                <PathLabStep lab={lab} index={index} key={lab.id} />
-              ))}
-            </div>
-          </div>
-        </section>
+            <div className="pc-module-list">
+              {selectedTrack.modules.map((module) => {
+                const mStats = moduleStats(module, progress.completed);
+                const open = openModuleId === module.id;
+                return (
+                  <article key={module.id} className={`pc-module-card ${open ? 'is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="pc-module-head"
+                      onClick={() => setOpenModuleId((current) => (current === module.id ? '' : module.id))}
+                      aria-expanded={open}
+                    >
+                      <span className="pc-module-number">{module.number}</span>
+                      <span className="pc-module-title">
+                        <small>
+                          {module.level} · {module.duration} · {module.missions.length} mission
+                          {module.missions.length > 1 ? 's' : ''}
+                        </small>
+                        <strong>{module.title}</strong>
+                        <em>{module.subtitle}</em>
+                      </span>
+                      <span className="pc-module-side">
+                        <span className="pc-module-count">
+                          {mStats.done}/{mStats.total}
+                        </span>
+                        <span className="pc-module-mini-track">
+                          <span style={{ width: `${mStats.percent}%` }} />
+                        </span>
+                        <span className="pc-module-chevron">
+                          {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                        </span>
+                      </span>
+                    </button>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">03</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Niveau 2 · Dépannage</span>
-              <h2>Réparer un réseau commuté</h2>
-              <p>
-                Un port égaré, un VLAN oublié sur un trunk, un site à raccorder : diagnostiquez et
-                corrigez sans interrompre le service.
-              </p>
-            </div>
-            <div className="path-steps">
-              {labIds(['depannage-vlan', 'trunk-repair', 'capstone-switch']).map((lab, index) => (
-                <PathLabStep lab={lab} index={index} key={lab.id} />
-              ))}
-            </div>
-          </div>
-        </section>
+                    {open && (
+                      <div className="pc-module-body">
+                        <section className="pc-lesson-card" aria-label={`Fiche de cours ${module.title}`}>
+                          <div className="pc-lesson-head">
+                            <span className="pc-lesson-badge">
+                              <BookOpen size={14} />
+                              Fiche de cours
+                            </span>
+                            <h3>{module.lesson.title}</h3>
+                            <p>{module.lesson.goal}</p>
+                          </div>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">04</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Niveau 3</span>
-              <h2>Routage IP</h2>
-              <p>
-                Reliez deux sites, comprenez la route de retour, sortez vers Internet avec une route
-                par défaut et corrigez un mauvais masque.
-              </p>
-            </div>
-            <div className="path-steps">
-              {labIds(['routage-statique', 'route-retour', 'route-defaut', 'depannage-masque']).map((lab, index) => (
-                <PathLabStep lab={lab} index={index} key={lab.id} />
-              ))}
-            </div>
-          </div>
-        </section>
+                          <div className="pc-lesson-points">
+                            {module.lesson.points.map((point) => (
+                              <div key={point.title} className="pc-lesson-point">
+                                <strong>{point.title}</strong>
+                                <p>{point.body}</p>
+                              </div>
+                            ))}
+                          </div>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">05</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Sécurité réseau</span>
-              <h2>Filtrer et protéger les accès</h2>
-              <p>
-                Restreignez les adresses MAC autorisées, écrivez des ACL standard et étendues, et
-                vérifiez qu’elles bloquent uniquement ce qu’il faut.
-              </p>
-            </div>
-            <div className="path-steps">
-              {labIds(['port-security', 'acl-standard', 'acl-etendue']).map((lab, index) => (
-                <PathLabStep lab={lab} index={index} key={lab.id} />
-              ))}
-            </div>
-          </div>
-        </section>
+                          <div className="pc-lesson-commands">
+                            <span className="pc-lesson-subtitle">Commandes indispensables</span>
+                            <div className="pc-command-grid">
+                              {module.lesson.commands.map((item) => (
+                                <div key={item.command} className="pc-command-row">
+                                  <code>{item.command}</code>
+                                  <span>{item.description}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">06</span>
-            <span className="path-module-line" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Terrain &amp; enquête</span>
-              <h2>Dépannage entreprise &amp; cybersécurité</h2>
-              <p>
-                Passez de l’autre côté du helpdesk avec des tickets réalistes, puis menez l’enquête
-                dans des salles cybersécurité guidées.
-              </p>
-            </div>
-            <div className="path-tools">
-              <Link to="/depannage" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${ticketsDone > 0 ? 'is-done' : ''}`}>
-                  {ticketsDone > 0 ? <Check size={15} strokeWidth={3} /> : <Wrench size={16} />}
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">{tickets.length} tickets d’entreprise</span>
-                  <h4>Dépannage entreprise</h4>
-                  <p>
-                    Port coupé, VLAN oublié, ACL trop large, route de retour manquante : traitez des
-                    incidents réels avec leur impact métier.
-                    {ticketsDone > 0
-                      ? ` ${ticketsDone}/${tickets.length} incidents résolus.`
-                      : ' Aucun ticket traité pour le moment.'}
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-              <Link to="/cybersecurite" className="path-step path-tool-step">
-                <span className={`path-step-bullet ${cyberDone > 0 ? 'is-done' : ''}`}>
-                  {cyberDone > 0 ? <Check size={15} strokeWidth={3} /> : <ShieldAlert size={16} />}
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">
-                    {cyberRooms.length} salles · {totalCyberPoints()} pts
-                  </span>
-                  <h4>Cybersécurité</h4>
-                  <p>
-                    Reconnaissance, clé exposée, portail vulnérable, analyse de journaux : capturez
-                    des flags dans un environnement simulé.
-                    {cyberDone > 0
-                      ? ` ${cyberDone}/${cyberRooms.length} salles terminées · ${cyberEarned} pts.`
-                      : ' Aucune salle terminée pour le moment.'}
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-            </div>
-          </div>
-        </section>
+                          <div className="pc-lesson-tip">
+                            <Sparkles size={15} />
+                            <p>{module.lesson.tip}</p>
+                          </div>
+                        </section>
 
-        <section className="path-module">
-          <div className="path-module-rail">
-            <span className="path-module-number">07</span>
-            <span className="path-module-line last" />
-          </div>
-          <div className="path-module-content">
-            <div className="path-module-head">
-              <span className="eyebrow">Terrain de jeu</span>
-              <h2>Expérimentez librement</h2>
-              <p>
-                Un réseau complet, déjà fonctionnel, à modifier sans consigne. Le meilleur endroit
-                pour tester vos propres hypothèses.
-              </p>
+                        <section className="pc-mission-list" aria-label={`Missions du module ${module.number}`}>
+                          <div className="pc-mission-list-head">
+                            <h3>
+                              <Target size={16} />
+                              Missions pratiques
+                            </h3>
+                            <span>Validez chaque objectif dans le simulateur</span>
+                          </div>
+                          <div className="pc-mission-grid">
+                            {module.missions.map((mission) => {
+                              const done = Boolean(progress.completed[mission.id]);
+                              const checks = getMissionChecks(mission);
+                              return (
+                                <button
+                                  key={mission.id}
+                                  type="button"
+                                  className={`pc-mission-card ${done ? 'is-done' : ''}`}
+                                  onClick={() => openMission(mission.id)}
+                                >
+                                  <div className="pc-mission-card-top">
+                                    <span className="pc-ticket-badge">{mission.ticket}</span>
+                                    <span className={`ticket-priority ${PRIORITY_CLASS[mission.priority]}`}>
+                                      {mission.priority}
+                                    </span>
+                                    {done && (
+                                      <span className="pc-mission-done">
+                                        <Check size={12} strokeWidth={3} />
+                                        Validée
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h4>{mission.title}</h4>
+                                  <p>{mission.context}</p>
+                                  <div className="pc-mission-meta">
+                                    <span>
+                                      <Clock size={12} />
+                                      {mission.duration}
+                                    </span>
+                                    <span>
+                                      <Target size={12} />
+                                      {checks.length} objectifs
+                                    </span>
+                                    <span>{SIMULATOR_LABEL[mission.simulator]}</span>
+                                  </div>
+                                  <span className="pc-mission-cta">
+                                    {done ? 'Refaire la mission' : 'Démarrer la mission'}
+                                    <ArrowRight size={14} />
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
-            <div className="path-tools">
-              <Link to="/simulateur" className="path-step path-tool-step sandbox-step">
-                <span className="path-step-bullet">
-                  <Boxes size={16} />
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">Bac à sable</span>
-                  <h4>Simulateur libre</h4>
-                  <p>
-                    Trois postes, un commutateur, deux routeurs. Supprimez une route, déplacez un
-                    port, testez, recommencez.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-              <Link to="/constructeur" className="path-step path-tool-step sandbox-step">
-                <span className="path-step-bullet">
-                  <Boxes size={16} />
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">Façon Packet Tracer · 3 défis</span>
-                  <h4>Constructeur réseau</h4>
-                  <p>
-                    Ajoutez postes, commutateurs et routeurs, câblez-les, configurez-les et construisez
-                    de zéro un réseau d’école, une PME ou une agence multi-sites.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-              <Link to="/rangs" className="path-step path-tool-step sandbox-step">
-                <span className="path-step-bullet">
-                  <Trophy size={16} />
-                </span>
-                <div className="path-step-body">
-                  <span className="path-step-kicker">XP · rangs · défis hebdo</span>
-                  <h4>Rangs &amp; défis</h4>
-                  <p>
-                    Gagnez de l’expérience à chaque activité, grimpez les rangs et relevez les défis
-                    qui changent chaque semaine.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="path-step-arrow" />
-              </Link>
-            </div>
-          </div>
-        </section>
-      </div>
+          </section>
+        </>
+      )}
 
       {certificateOpen && <CertificateModal onClose={() => setCertificateOpen(false)} />}
     </div>

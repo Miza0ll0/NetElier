@@ -1,0 +1,695 @@
+import type { ParcoursTrack } from './types';
+
+export const reseauTrack: ParcoursTrack = {
+  id: 'reseau',
+  number: '02',
+  title: 'Administration Réseau',
+  subtitle: 'Cisco, Switching, Routage & Services',
+  description:
+    "Adresser, découper, commuter et router un réseau d'entreprise. Des calculs de sous-réseaux jusqu'à la configuration d'un commutateur et d'un routeur Cisco en CLI.",
+  accent: 'teal',
+  icon: 'network',
+  modules: [
+    {
+      id: 'net-2-1',
+      number: '2.1',
+      title: 'Fondamentaux IP, DNS, DHCP & Subnetting',
+      subtitle: 'CIDR, masques, calcul de sous-réseaux et diagnostic réseau',
+      goal:
+        "Calculer un sous-réseau sans erreur et diagnostiquer une panne de couche 3 avec les outils Windows et Linux.",
+      level: 'Débutant',
+      duration: '35 min',
+      lesson: {
+        title: 'Adressage IPv4 et diagnostic',
+        goal:
+          "Passer d'une adresse CIDR au réseau, à la diffusion et aux hôtes utilisables, puis vérifier la connectivité étape par étape.",
+        points: [
+          {
+            title: 'CIDR et masque',
+            body:
+              "Le préfixe /24 correspond à 255.255.255.0. Chaque bit à 1 fixe la partie réseau. Un /26 emprunte 2 bits au dernier octet : masque 255.255.255.192 et blocs de 64 adresses.",
+          },
+          {
+            title: 'Réseau, diffusion, hôtes',
+            body:
+              "L'adresse réseau est le multiple du bloc juste en dessous de l'IP. La diffusion est l'adresse juste avant le bloc suivant. Les hôtes utilisables vont de réseau + 1 à diffusion − 1.",
+          },
+          {
+            title: 'DNS et DHCP',
+            body:
+              "DHCP distribue IP, masque, passerelle et serveurs DNS. Le DNS traduit les noms en adresses IP. En cas de panne, on vérifie d'abord le bail DHCP, puis la passerelle, puis la résolution DNS.",
+          },
+          {
+            title: 'Outils de diagnostic',
+            body:
+              "ipconfig /all (Windows) et ip a (Linux) montrent l'adressage. ping teste ICMP. tracert / traceroute montre chaque saut. nslookup et dig interrogent le DNS.",
+          },
+        ],
+        commands: [
+          { command: 'ipconfig /all', description: 'Afficher IP, masque, passerelle, DNS et bail DHCP sous Windows.' },
+          { command: 'ip a', description: 'Afficher les interfaces et adresses IP sous Linux.' },
+          { command: 'ping 10.10.30.20', description: 'Tester la joignabilité ICMP.' },
+          { command: 'tracert 10.10.30.20', description: 'Tracer la route sous Windows.' },
+          { command: 'traceroute 10.10.30.20', description: 'Tracer la route sous Linux.' },
+          { command: 'nslookup srv-fichiers.muller.local', description: 'Interroger le DNS depuis Windows.' },
+          { command: 'dig srv-fichiers.muller.local', description: 'Interroger le DNS depuis Linux.' },
+          { command: 'ipconfig /flushdns', description: 'Vider le cache DNS Windows.' },
+        ],
+        tip:
+          "Un /24 a 256 adresses et 254 hôtes. Pour un besoin de 50 postes, un /26 (62 hôtes) suffit : évitez de gaspiller un /24 entier.",
+      },
+      missions: [
+        {
+          id: 'net-2-1-1',
+          number: 'Mission 2.1.1',
+          ticket: 'Ticket #210',
+          title: 'Découper le réseau de la Comptabilité',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Moyenne',
+          duration: '8 min',
+          simulator: 'subnet',
+          context:
+            "Le fournisseur attribue le bloc 10.20.5.0/24. Le service Comptabilité a besoin de 50 postes : découpez le premier sous-réseau possible pour ce besoin. Le poste de test reçoit l'adresse 10.20.5.130/26. Retrouvez masque, réseau, diffusion et plage d'hôtes.",
+          hints: [
+            'Un /26 laisse 6 bits pour les hôtes : 2^6 = 64 adresses, soit 62 hôtes utilisables.',
+            'Le masque /26 vaut 255.255.255.192. Le bloc contenant 130 commence à 128.',
+            'Réseau : 10.20.5.128. Diffusion : 10.20.5.191. Première adresse : .129, dernière : .190.',
+          ],
+          solution: [
+            {
+              title: 'Calcul détaillé',
+              lines: [
+                { command: 'Préfixe /26 → masque 255.255.255.192', comment: '26 bits à 1, dont 2 bits dans le dernier octet : 128 + 64 = 192.' },
+                { command: 'Taille du bloc = 256 − 192 = 64 adresses', comment: 'Chaque sous-réseau avance de 64 en 64 : 0, 64, 128, 192.' },
+                { command: '130 appartient au bloc 128 → réseau 10.20.5.128', comment: 'On remplace l’hôte par 0 dans le bloc.' },
+                { command: 'Diffusion = 10.20.5.191', comment: 'Dernière adresse du bloc 128 à 191.' },
+                { command: 'Hôtes utilisables : 10.20.5.129 → 10.20.5.190', comment: 'On retire l’adresse réseau et la diffusion : 62 hôtes.' },
+              ],
+            },
+          ],
+          subnet: { ip: '10.20.5.130', prefix: 26, scenario: 'Comptabilité — 50 postes' },
+        },
+        {
+          id: 'net-2-1-2',
+          number: 'Mission 2.1.2',
+          ticket: 'Ticket #211',
+          title: 'Plan d’adressage du Wi-Fi invité',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Moyenne',
+          duration: '8 min',
+          simulator: 'subnet',
+          context:
+            "Le Wi-Fi invité reçoit le bloc 172.16.40.200/27. Calculez le masque, l'adresse réseau, la diffusion et la plage d'hôtes pour préparer la configuration du routeur.",
+          hints: [
+            'Un /27 laisse 5 bits : 2^5 = 32 adresses, soit 30 hôtes utilisables.',
+            'Le masque /27 vaut 255.255.255.224. Les blocs avancent de 32 : 192, 224, 0…',
+            '200 est dans le bloc 192 : réseau 172.16.40.192, diffusion 172.16.40.223, hôtes .193 à .222.',
+          ],
+          solution: [
+            {
+              title: 'Calcul détaillé',
+              lines: [
+                { command: 'Préfixe /27 → masque 255.255.255.224', comment: '3 bits empruntés dans le dernier octet : 128 + 64 + 32 = 224.' },
+                { command: 'Taille du bloc = 256 − 224 = 32 adresses', comment: 'Les sous-réseaux sont 172.16.40.192, .224, .0…' },
+                { command: 'Réseau = 172.16.40.192', comment: 'Multiple de 32 immédiatement inférieur à 200.' },
+                { command: 'Diffusion = 172.16.40.223', comment: '192 + 32 − 1 = 223.' },
+                { command: 'Hôtes utilisables : 172.16.40.193 → 172.16.40.222', comment: '30 adresses utilisables pour les invités.' },
+              ],
+            },
+          ],
+          subnet: { ip: '172.16.40.200', prefix: 27, scenario: 'Wi-Fi invité — 30 clients max' },
+        },
+        {
+          id: 'net-2-1-3',
+          number: 'Mission 2.1.3',
+          ticket: 'Ticket #212',
+          title: 'Le poste RH n’atteint plus le serveur de fichiers',
+          company: 'Muller & Associés',
+          service: 'Support réseau',
+          priority: 'Haute',
+          duration: '10 min',
+          simulator: 'powershell',
+          prompt: 'PS C:\\Users\\rh>',
+          context:
+            "Le poste RH n'ouvre plus le partage \\\\srv-fichiers\\RH. Le collègue a modifié ses paramètres réseau ce matin. Vérifiez l'adressage complet, testez la passerelle et le serveur, tracez la route puis vérifiez la résolution DNS.",
+          quickCommands: ['ipconfig /all', 'ping 10.10.30.20', 'tracert 10.10.30.20', 'nslookup srv-fichiers.muller.local'],
+          banner: [{ text: 'Poste RH-04 — Windows 11 — Session utilisateur', tone: 'muted' }],
+          responses: [
+            {
+              match: '^(ipconfig(\\s+/all)?)$',
+              output: [
+                'Configuration IP de Windows',
+                '',
+                'Carte Ethernet Ethernet0 :',
+                '   Suffixe DNS propre à la connexion. . . : muller.local',
+                '   Adresse IPv4. . . . . . . . . . . . . .: 10.10.30.47',
+                '   Masque de sous-réseau. . . . . . . . . : 255.255.255.0',
+                '   Passerelle par défaut. . . . . . . . . : 10.10.30.1',
+                '   Serveur DNS. . . . . . . . . . . . . . : 10.10.30.2',
+                '   Bail obtenu. . . . . . . . . . . . . . : jeudi 24 décembre 2026 07:58:12',
+                '   Bail expirant. . . . . . . . . . . . . : vendredi 25 décembre 2026 07:58:12',
+              ],
+            },
+            {
+              match: '^ping\\s+(-n\\s+\\d+\\s+)?10\\.10\\.30\\.20$',
+              output: [
+                'Envoi d’une requête \'ping\' sur 10.10.30.20 avec 32 octets de données :',
+                'Réponse de 10.10.30.20 : octets=32 temps=2 ms TTL=126',
+                'Réponse de 10.10.30.20 : octets=32 temps=1 ms TTL=126',
+                'Statistiques Ping pour 10.10.30.20:',
+                '    Paquets : envoyés = 2, reçus = 2, perdus = 0 (0% perte),',
+              ],
+            },
+            {
+              match: '^tracert\\s+(-d\\s+)?10\\.10\\.30\\.20$',
+              output: [
+                'Détermination de l’itinéraire vers 10.10.30.20 avec un maximum de 30 sauts :',
+                '  1     1 ms     1 ms     1 ms  10.10.30.20',
+                'Itinéraire déterminé.',
+              ],
+            },
+            {
+              match: '^nslookup\\s+srv-fichiers\\.muller\\.local$',
+              output: [
+                'Serveur :   srv-dns.muller.local',
+                'Address:  10.10.30.2',
+                '',
+                'Nom :    srv-fichiers.muller.local',
+                'Address:  10.10.30.20',
+              ],
+            },
+          ],
+          checks: [
+            { id: 'ipconfig', label: 'Afficher l’adressage complet avec ipconfig /all.', patterns: ['^ipconfig(\\s+/all)?$'] },
+            { id: 'ping-serveur', label: 'Tester le serveur avec ping 10.10.30.20.', patterns: ['^ping\\s+(-n\\s+\\d+\\s+)?10\\.10\\.30\\.20$'] },
+            { id: 'tracert', label: 'Tracer la route avec tracert 10.10.30.20.', patterns: ['^tracert\\s+(-d\\s+)?10\\.10\\.30\\.20$'] },
+            { id: 'nslookup', label: 'Vérifier le DNS avec nslookup srv-fichiers.muller.local.', patterns: ['^nslookup\\s+srv-fichiers\\.muller\\.local$'] },
+          ],
+          hints: [
+            'ipconfig /all affiche l’IP, le masque, la passerelle et les serveurs DNS. Vérifiez que le bail DHCP est cohérent.',
+            'ping 10.10.30.20 teste le serveur. tracert 10.10.30.20 montre le premier routeur qui répond.',
+            'nslookup srv-fichiers.muller.local interroge le DNS 10.10.30.2. Regardez si le nom correspond bien à l’adresse IP.',
+          ],
+          solution: [
+            {
+              title: 'Diagnostic commenté',
+              lines: [
+                { command: 'ipconfig /all', comment: 'Le poste est en 10.10.30.47/24, passerelle .1 et DNS .2 : l’adressage est correct.' },
+                { command: 'ping 10.10.30.20', comment: 'Le serveur répond en 1–2 ms : la couche IP fonctionne.' },
+                { command: 'tracert 10.10.30.20', comment: 'Un seul saut, aucun routeur intermédiaire : le serveur est sur le même VLAN.' },
+                { command: 'nslookup srv-fichiers.muller.local', comment: 'Le DNS renvoie 10.10.30.20. Le problème restant est applicatif (partage ou droits).' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'net-2-1-4',
+          number: 'Mission 2.1.4',
+          ticket: 'Ticket #213',
+          title: 'Le serveur DNS interne ne résout plus les noms',
+          company: 'Muller & Associés',
+          service: 'Infrastructure',
+          priority: 'Haute',
+          duration: '10 min',
+          simulator: 'shell',
+          prompt: 'admin@srv-dns:~$',
+          cwd: '/home/admin',
+          context:
+            "Depuis ce matin, les postes n'arrivent plus à joindre srv-fichiers.muller.local. Le serveur DNS 10.10.30.2 est joignable, mais son service semble en difficulté. Contrôlez l'interface, testez la connectivité, tracez la route et interrogez le DNS avec dig.",
+          quickCommands: ['ip a', 'ping -c 2 10.10.30.20', 'traceroute 10.10.30.20', 'dig srv-fichiers.muller.local'],
+          banner: [{ text: 'Connexion SSH sur srv-dns (10.10.30.2)', tone: 'muted' }],
+          responses: [
+            {
+              match: '^ip\\s+(a|addr|address)$',
+              output: [
+                '1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN',
+                '    inet 127.0.0.1/8 scope host lo',
+                '2: ens18: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP',
+                '    inet 10.10.30.2/24 brd 10.10.30.255 scope global ens18',
+                '    inet6 fe80::20c:29ff:fe8b:4a12/64 scope link',
+              ],
+            },
+            {
+              match: '^ping\\s+(-c\\s+\\d+\\s+)?10\\.10\\.30\\.20$',
+              output: [
+                'PING 10.10.30.20 (10.10.30.20) 56(84) bytes of data.',
+                '64 bytes from 10.10.30.20: icmp_seq=1 ttl=64 time=0.412 ms',
+                '64 bytes from 10.10.30.20: icmp_seq=2 ttl=64 time=0.388 ms',
+                '--- 10.10.30.20 ping statistics ---',
+                '2 packets transmitted, 2 received, 0% packet loss, time 1002ms',
+              ],
+            },
+            {
+              match: '^traceroute\\s+10\\.10\\.30\\.20$',
+              output: [
+                'traceroute to 10.10.30.20 (10.10.30.20), 30 hops max, 60 byte packets',
+                ' 1  10.10.30.20 (10.10.30.20)  0.401 ms  0.372 ms  0.360 ms',
+              ],
+            },
+            {
+              match: '^dig\\s+(@\\S+\\s+)?srv-fichiers\\.muller\\.local(\\s+\\S+)?$',
+              output: [
+                '; <<>> DiG 9.18.24 <<>> srv-fichiers.muller.local',
+                ';; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 41208',
+                ';; QUESTION SECTION:',
+                ';srv-fichiers.muller.local.      IN      A',
+                ';; Query time: 2002 msec',
+                ';; SERVER: 10.10.30.2#53(10.10.30.2)',
+                ';; MSG SIZE  rcvd: 48',
+              ],
+              tone: 'warn',
+            },
+          ],
+          checks: [
+            { id: 'ip-a', label: 'Afficher l’interface avec ip a.', patterns: ['^ip\\s+(a|addr|address)$'] },
+            { id: 'ping', label: 'Tester la connectivité avec ping -c 2.', patterns: ['^ping\\s+(-c\\s+\\d+\\s+)?10\\.10\\.30\\.20$'] },
+            { id: 'traceroute', label: 'Tracer la route avec traceroute.', patterns: ['^traceroute\\s+10\\.10\\.30\\.20$'] },
+            { id: 'dig', label: 'Interroger le DNS avec dig.', patterns: ['^dig\\s+(@\\S+\\s+)?srv-fichiers\\.muller\\.local(\\s+\\S+)?$'] },
+          ],
+          hints: [
+            'ip a confirme que l’interface ens18 est UP en 10.10.30.2/24.',
+            'ping -c 2 10.10.30.20 teste le serveur de fichiers. traceroute montre qu’il est sur le même réseau.',
+            'dig srv-fichiers.muller.local renvoie SERVFAIL : le serveur DNS répond mais ne trouve pas la zone. Il faudra vérifier le service DNS ou la zone muller.local.',
+          ],
+          solution: [
+            {
+              title: 'Diagnostic commenté',
+              lines: [
+                { command: 'ip a', comment: 'L’interface réseau est active et correctement adressée en 10.10.30.2/24.' },
+                { command: 'ping -c 2 10.10.30.20', comment: 'Le serveur de fichiers répond : le réseau IP est opérationnel.' },
+                { command: 'traceroute 10.10.30.20', comment: 'Un seul saut : même VLAN, aucun problème de routage.' },
+                { command: 'dig srv-fichiers.muller.local', comment: 'SERVFAIL signifie que le serveur DNS ne parvient pas à résoudre la zone : vérifiez le service DNS et la zone muller.local.' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'net-2-2',
+      number: '2.2',
+      title: 'Switching & VLAN',
+      subtitle: 'CLI Cisco IOS, VLAN, ports access, trunk et sauvegarde',
+      goal:
+        "Configurer un commutateur Cisco en CLI, isoler les services par VLAN et enregistrer la configuration.",
+      level: 'Intermédiaire',
+      duration: '30 min',
+      lesson: {
+        title: 'Cisco IOS : les modes et les VLAN',
+        goal:
+          "Se repérer dans les modes de la CLI et configurer un commutateur proprement, du mode utilisateur à la sauvegarde.",
+        points: [
+          {
+            title: 'Les modes Cisco IOS',
+            body:
+              "SW1> est le mode utilisateur. enable passe en mode privilégié SW1#. configure terminal entre en configuration globale SW1(config)#. interface Gi0/1 ouvre SW1(config-if)#, vlan 10 ouvre SW1(config-vlan)#.",
+          },
+          {
+            title: 'VLAN et ports access',
+            body:
+              "Un VLAN découpe le commutateur en réseaux logiques. On crée le VLAN (vlan 10, name Compta), puis on affecte un port en access avec switchport mode access et switchport access vlan 10.",
+          },
+          {
+            title: 'Trunk 802.1Q',
+            body:
+              "Un trunk transporte plusieurs VLAN entre deux commutateurs. On configure switchport mode trunk et éventuellement switchport trunk allowed vlan 10,20 pour limiter les VLAN autorisés.",
+          },
+          {
+            title: 'Vérifier et sauvegarder',
+            body:
+              "show vlan brief, show interfaces status et show interfaces trunk contrôlent le résultat. copy running-config startup-config (ou wr) enregistre la configuration pour le prochain démarrage.",
+          },
+        ],
+        commands: [
+          { command: 'enable', description: 'Passer en mode privilégié.' },
+          { command: 'configure terminal', description: 'Entrer en configuration globale (alias : conf t).' },
+          { command: 'hostname SW-COMPTA', description: 'Renommer le commutateur.' },
+          { command: 'vlan 10', description: 'Créer le VLAN 10 et entrer dans son mode.' },
+          { command: 'name Compta', description: 'Nommer le VLAN courant.' },
+          { command: 'interface Gi0/1', description: 'Configurer l’interface Gi0/1.' },
+          { command: 'switchport mode access', description: 'Forcer le port en mode access.' },
+          { command: 'switchport access vlan 10', description: 'Affecter le port au VLAN 10.' },
+          { command: 'switchport mode trunk', description: 'Passer le port en trunk.' },
+          { command: 'switchport trunk allowed vlan 10,20', description: 'Limiter les VLAN autorisés sur le trunk.' },
+          { command: 'show vlan brief', description: 'Lister les VLAN et leurs ports.' },
+          { command: 'show interfaces status', description: 'Voir l’état et le VLAN de chaque port.' },
+          { command: 'copy running-config startup-config', description: 'Sauvegarder la configuration (alias : wr).' },
+        ],
+        tip:
+          "Un trunk qui n'autorise pas un VLAN le bloque silencieusement. Vérifiez toujours show interfaces trunk après modification.",
+      },
+      missions: [
+        {
+          id: 'net-2-2-1',
+          number: 'Mission 2.2.1',
+          ticket: 'Ticket #220',
+          title: 'Créer les VLAN Compta et Direction sur SW1',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Haute',
+          duration: '15 min',
+          simulator: 'cisco',
+          ciscoInit: {
+            hostname: 'SW1',
+            interfaces: ['Gi0/1', 'Gi0/2', 'Gi0/3', 'Gi0/24'],
+          },
+          context:
+            "Le commutateur SW1 est encore en configuration d'usine. Créez le VLAN 10 (Compta) et le VLAN 20 (Direction), passez Gi0/1 en access VLAN 10, Gi0/3 en access VLAN 20, configurez Gi0/24 en trunk autorisant 10 et 20. Renommez le switch SW-COMPTA, vérifiez avec show vlan brief puis sauvegardez.",
+          quickCommands: [
+            'enable',
+            'configure terminal',
+            'hostname SW-COMPTA',
+            'vlan 10',
+            'name Compta',
+            'vlan 20',
+            'name Direction',
+            'interface Gi0/1',
+            'switchport mode access',
+            'switchport access vlan 10',
+            'interface Gi0/3',
+            'switchport mode access',
+            'switchport access vlan 20',
+            'interface Gi0/24',
+            'switchport mode trunk',
+            'switchport trunk allowed vlan 10,20',
+            'show vlan brief',
+            'copy running-config startup-config',
+          ],
+          banner: [
+            { text: 'Cisco IOS Software — Netelier Switch Simulator', tone: 'info' },
+            { text: 'SW1 initialisé avec VLAN 1 uniquement. Tapez enable pour commencer.', tone: 'muted' },
+          ],
+          checks: [
+            { id: 'config-mode', label: 'Passer en configuration globale (enable puis configure terminal).', patterns: ['^(conf(igure)?( terminal| t(erminal)?)?|config( t(erminal)?)?)$'] },
+            { id: 'hostname', label: 'Renommer le commutateur en SW-COMPTA.', patterns: ['^hostname\\s+sw-compta$'] },
+            { id: 'vlan-10', label: 'Créer le VLAN 10 nommé Compta.', state: { type: 'vlan', id: 10, name: 'Compta' } },
+            { id: 'vlan-20', label: 'Créer le VLAN 20 nommé Direction.', state: { type: 'vlan', id: 20, name: 'Direction' } },
+            { id: 'port-10', label: 'Configurer Gi0/1 en access VLAN 10.', state: { type: 'access', iface: 'Gi0/1', vlan: 10 } },
+            { id: 'port-20', label: 'Configurer Gi0/3 en access VLAN 20.', state: { type: 'access', iface: 'Gi0/3', vlan: 20 } },
+            { id: 'trunk', label: 'Configurer Gi0/24 en trunk avec les VLAN 10 et 20 autorisés.', state: { type: 'trunk', iface: 'Gi0/24', vlans: [10, 20] } },
+            { id: 'verif-vlan', label: 'Vérifier les VLAN avec show vlan brief.', patterns: ['^(show|sh)\\s+vlan(\\s+(brief|br))?$'] },
+            { id: 'sauvegarde', label: 'Sauvegarder la configuration (copy running-config startup-config ou wr).', state: { type: 'saved' } },
+          ],
+          hints: [
+            'Tapez enable, puis configure terminal. Le prompt devient SW1(config)#.',
+            'Créez les VLAN : vlan 10, name Compta, exit, vlan 20, name Direction, exit. Le nom s’applique au VLAN courant.',
+            'Pour un port : interface Gi0/1, switchport mode access, switchport access vlan 10. Pour le trunk : interface Gi0/24, switchport mode trunk, switchport trunk allowed vlan 10,20.',
+            'Terminez par end, show vlan brief, puis copy running-config startup-config (ou wr).',
+          ],
+          solution: [
+            {
+              title: 'Configuration complète commentée',
+              lines: [
+                { command: 'enable', comment: 'Passe du mode utilisateur > au mode privilégié #.' },
+                { command: 'configure terminal', comment: 'Entre en configuration globale. Alias accepté : conf t.' },
+                { command: 'hostname SW-COMPTA', comment: 'Renomme le commutateur ; le prompt change immédiatement.' },
+                { command: 'vlan 10', comment: 'Crée le VLAN 10 et ouvre le mode (config-vlan)#.' },
+                { command: 'name Compta', comment: 'Nomme le VLAN courant.' },
+                { command: 'vlan 20', comment: 'Crée le VLAN 20.' },
+                { command: 'name Direction', comment: 'Nomme le VLAN 20.' },
+                { command: 'interface Gi0/1', comment: 'Entre en configuration de l’interface Gi0/1.' },
+                { command: 'switchport mode access', comment: 'Le port ne portera qu’un seul VLAN.' },
+                { command: 'switchport access vlan 10', comment: 'Associe Gi0/1 au VLAN Compta.' },
+                { command: 'interface Gi0/3', comment: 'Passe à l’interface Gi0/3.' },
+                { command: 'switchport mode access', comment: 'Mode access pour le poste Direction.' },
+                { command: 'switchport access vlan 20', comment: 'Associe Gi0/3 au VLAN Direction.' },
+                { command: 'interface Gi0/24', comment: 'Prépare le lien vers le second commutateur.' },
+                { command: 'switchport mode trunk', comment: 'Le port devient un trunk 802.1Q.' },
+                { command: 'switchport trunk allowed vlan 10,20', comment: 'N’autorise que les VLAN 10 et 20 sur le trunk.' },
+                { command: 'end', comment: 'Retourne directement au mode privilégié.' },
+                { command: 'show vlan brief', comment: 'Vérifie les VLAN et les ports affectés.' },
+                { command: 'copy running-config startup-config', comment: 'Sauvegarde la configuration en mémoire non volatile. Alias : wr.' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'net-2-2-2',
+          number: 'Mission 2.2.2',
+          ticket: 'Ticket #221',
+          title: 'Un port est coincé dans le VLAN 99',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Haute',
+          duration: '12 min',
+          simulator: 'cisco',
+          ciscoInit: {
+            hostname: 'SW1',
+            interfaces: ['Gi0/1', 'Gi0/2', 'Gi0/3', 'Gi0/4', 'Gi0/24'],
+            vlans: [
+              { id: 10, name: 'Compta' },
+              { id: 20, name: 'Direction' },
+              { id: 99, name: 'QUARANTAINE' },
+            ],
+            interfaceConfigs: [
+              { name: 'Gi0/1', mode: 'access', accessVlan: 10 },
+              { name: 'Gi0/2', mode: 'access', accessVlan: 10 },
+              { name: 'Gi0/4', mode: 'access', accessVlan: 99 },
+              { name: 'Gi0/24', mode: 'trunk', trunkAllowed: [10, 20] },
+            ],
+          },
+          context:
+            "Le poste du service Comptabilité ne récupère pas son adresse. Le port Gi0/4 est en VLAN 99 (QUARANTAINE) et le VLAN 10 n'est pas autorisé sur le trunk Gi0/24. Diagnostiquez avec show vlan brief et show interfaces status, corrigez Gi0/4 vers le VLAN 10, autorisez 10,20 sur le trunk, vérifiez puis sauvegardez.",
+          quickCommands: [
+            'enable',
+            'show vlan brief',
+            'show interfaces status',
+            'configure terminal',
+            'interface Gi0/4',
+            'switchport mode access',
+            'switchport access vlan 10',
+            'interface Gi0/24',
+            'switchport mode trunk',
+            'switchport trunk allowed vlan 10,20',
+            'show interfaces trunk',
+            'copy running-config startup-config',
+          ],
+          banner: [{ text: 'Connexion console sur SW1 — VLAN 99 détecté sur Gi0/4', tone: 'warn' }],
+          checks: [
+            { id: 'voir-vlan', label: 'Afficher les VLAN avec show vlan brief.', patterns: ['^(show|sh)\\s+vlan(\\s+(brief|br))?$'] },
+            { id: 'voir-ports', label: 'Afficher l’état des ports avec show interfaces status.', patterns: ['^(show|sh)\\s+(interfaces|int)(\\s+(status|st))?$'] },
+            { id: 'corriger-port', label: 'Remettre Gi0/4 en access VLAN 10.', state: { type: 'access', iface: 'Gi0/4', vlan: 10 } },
+            { id: 'corriger-trunk', label: 'Autoriser les VLAN 10 et 20 sur le trunk Gi0/24.', state: { type: 'trunk', iface: 'Gi0/24', vlans: [10, 20] } },
+            { id: 'verif-trunk', label: 'Vérifier le trunk avec show interfaces trunk.', patterns: ['^(show|sh)\\s+(interfaces|int)\\s+(trunk|tr)$'] },
+            { id: 'sauvegarde', label: 'Sauvegarder la configuration.', state: { type: 'saved' } },
+          ],
+          hints: [
+            'Passez en mode privilégié avec enable, puis utilisez show vlan brief et show interfaces status.',
+            'Gi0/4 apparaît dans le VLAN 99. Configurez interface Gi0/4, switchport mode access, switchport access vlan 10.',
+            'Sur Gi0/24, le trunk n’autorise qu’un VLAN. Utilisez switchport trunk allowed vlan 10,20, puis show interfaces trunk et copy running-config startup-config.',
+          ],
+          solution: [
+            {
+              title: 'Correction du port et du trunk',
+              lines: [
+                { command: 'enable', comment: 'Mode privilégié pour les commandes show.' },
+                { command: 'show vlan brief', comment: 'On voit Gi0/4 dans le VLAN 99 au lieu du VLAN 10.' },
+                { command: 'show interfaces status', comment: 'Confirme que Gi0/4 est connecté mais dans le mauvais VLAN.' },
+                { command: 'configure terminal', comment: 'Entre en configuration globale.' },
+                { command: 'interface Gi0/4', comment: 'Cible le port du poste Comptabilité.' },
+                { command: 'switchport mode access', comment: 'Force le mode access.' },
+                { command: 'switchport access vlan 10', comment: 'Replace le port dans le VLAN Compta.' },
+                { command: 'interface Gi0/24', comment: 'Cible le lien trunk vers le second commutateur.' },
+                { command: 'switchport mode trunk', comment: 'Rappelle le mode trunk.' },
+                { command: 'switchport trunk allowed vlan 10,20', comment: 'Autorise à nouveau les VLAN 10 et 20.' },
+                { command: 'end', comment: 'Retour au mode privilégié.' },
+                { command: 'show interfaces trunk', comment: 'Vérifie que Gi0/24 transporte bien 10 et 20.' },
+                { command: 'copy running-config startup-config', comment: 'Enregistre la correction pour le prochain redémarrage.' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'net-2-3',
+      number: '2.3',
+      title: 'Routage & Services Réseau',
+      subtitle: 'Interfaces, routes statiques, vérification, ACL et NAT',
+      goal:
+        "Adresser un routeur Cisco, ajouter une route statique et mettre en place un filtrage ACL avec translation NAT de base.",
+      level: 'Intermédiaire',
+      duration: '30 min',
+      lesson: {
+        title: 'Router un réseau d’entreprise',
+        goal:
+          "Activer les interfaces, construire la table de routage et contrôler le trafic entre les zones.",
+        points: [
+          {
+            title: 'Activer une interface',
+            body:
+              "Sur un routeur Cisco, une interface est administrativement down par défaut. On entre dans interface Gi0/0, on applique ip address 10.10.10.1 255.255.255.0 puis no shutdown. show ip interface brief confirme up/up.",
+          },
+          {
+            title: 'Route statique',
+            body:
+              "ip route <réseau> <masque> <passerelle> indique au routeur où envoyer un réseau distant. Exemple : ip route 192.168.30.0 255.255.255.0 10.10.20.2. La route apparaît avec un S dans show ip route.",
+          },
+          {
+            title: 'ACL de base',
+            body:
+              "Une ACL standard filtre par adresse source (access-list 10 permit 10.10.10.0 0.0.0.255). Une ACL étendue filtre source, destination, protocole et port. On l'applique ensuite à une interface avec ip access-group.",
+          },
+          {
+            title: 'NAT de base',
+            body:
+              "Pour traduire le LAN vers Internet : interface Gi0/0 → ip nat inside, interface Gi0/1 → ip nat outside, puis ip nat inside source list 10 interface Gi0/1 overload. On vérifie avec show ip nat translations.",
+          },
+        ],
+        commands: [
+          { command: 'interface Gi0/0', description: 'Entrer dans la configuration de l’interface.' },
+          { command: 'ip address 10.10.10.1 255.255.255.0', description: 'Assigner une adresse et un masque.' },
+          { command: 'no shutdown', description: 'Activer administrativement l’interface.' },
+          { command: 'ip route 192.168.30.0 255.255.255.0 10.10.20.2', description: 'Ajouter une route statique.' },
+          { command: 'show ip interface brief', description: 'Vérifier l’état et l’adresse des interfaces.' },
+          { command: 'show ip route', description: 'Afficher la table de routage.' },
+          { command: 'access-list 10 permit 10.10.10.0 0.0.0.255', description: 'Autoriser le réseau Compta dans une ACL standard.' },
+          { command: 'ip nat inside', description: 'Marquer l’interface LAN comme inside.' },
+          { command: 'ip nat outside', description: 'Marquer l’interface WAN comme outside.' },
+          { command: 'ip nat inside source list 10 interface Gi0/1 overload', description: 'Activer la translation PAT vers Internet.' },
+        ],
+        tip:
+          "Après chaque configuration d'interface, faites show ip interface brief : up/up signifie que la couche physique et le protocole sont opérationnels.",
+      },
+      missions: [
+        {
+          id: 'net-2-3-1',
+          number: 'Mission 2.3.1',
+          ticket: 'Ticket #230',
+          title: 'Relier le routeur R1 aux deux sites',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Haute',
+          duration: '15 min',
+          simulator: 'cisco',
+          ciscoInit: {
+            hostname: 'R1',
+            interfaces: ['Gi0/0', 'Gi0/1'],
+          },
+          context:
+            "R1 doit connecter le LAN Compta (10.10.10.0/24) et le LAN Direction (10.10.20.0/24), puis joindre le site distant 192.168.30.0/24 via le routeur 10.10.20.2. Configurez Gi0/0 en 10.10.10.1/24, Gi0/1 en 10.10.20.1/24, activez les interfaces, ajoutez la route statique, vérifiez les interfaces et la table de routage, puis sauvegardez.",
+          quickCommands: [
+            'enable',
+            'configure terminal',
+            'interface Gi0/0',
+            'ip address 10.10.10.1 255.255.255.0',
+            'no shutdown',
+            'interface Gi0/1',
+            'ip address 10.10.20.1 255.255.255.0',
+            'no shutdown',
+            'ip route 192.168.30.0 255.255.255.0 10.10.20.2',
+            'show ip interface brief',
+            'show ip route',
+            'copy running-config startup-config',
+          ],
+          banner: [{ text: 'Cisco IOS Software — Netelier Router Simulator', tone: 'info' }],
+          checks: [
+            { id: 'config', label: 'Entrer en configuration globale (enable puis configure terminal).', patterns: ['^(conf(igure)?( terminal| t(erminal)?)?|config( t(erminal)?)?)$'] },
+            { id: 'gi0-0', label: 'Configurer et activer Gi0/0 en 10.10.10.1/24.', state: { type: 'iface-up', iface: 'Gi0/0', ip: '10.10.10.1', mask: '255.255.255.0' } },
+            { id: 'gi0-1', label: 'Configurer et activer Gi0/1 en 10.10.20.1/24.', state: { type: 'iface-up', iface: 'Gi0/1', ip: '10.10.20.1', mask: '255.255.255.0' } },
+            { id: 'route', label: 'Ajouter la route statique vers 192.168.30.0/24 via 10.10.20.2.', state: { type: 'route', network: '192.168.30.0', mask: '255.255.255.0', nextHop: '10.10.20.2' } },
+            { id: 'show-brief', label: 'Vérifier les interfaces avec show ip interface brief.', patterns: ['^(show|sh)\\s+ip\\s+int(erface)?(\\s+(brief|br))?$'] },
+            { id: 'show-route', label: 'Vérifier la table avec show ip route.', patterns: ['^(show|sh)\\s+ip\\s+ro(ute)?$'] },
+            { id: 'save', label: 'Sauvegarder la configuration.', state: { type: 'saved' } },
+          ],
+          hints: [
+            'Sur chaque interface : ip address puis no shutdown. Sans no shutdown, l’interface reste administratively down.',
+            'La route statique se configure en mode configuration globale : ip route 192.168.30.0 255.255.255.0 10.10.20.2.',
+            'Revenez en mode privilégié avec end, puis show ip interface brief, show ip route et copy running-config startup-config.',
+          ],
+          solution: [
+            {
+              title: 'Configuration commentée de R1',
+              lines: [
+                { command: 'enable', comment: 'Mode privilégié.' },
+                { command: 'configure terminal', comment: 'Mode configuration globale.' },
+                { command: 'interface Gi0/0', comment: 'Interface côté LAN Compta.' },
+                { command: 'ip address 10.10.10.1 255.255.255.0', comment: 'Passerelle du LAN Compta.' },
+                { command: 'no shutdown', comment: 'Active l’interface (sinon administratively down).' },
+                { command: 'interface Gi0/1', comment: 'Interface côté LAN Direction.' },
+                { command: 'ip address 10.10.20.1 255.255.255.0', comment: 'Passerelle du LAN Direction.' },
+                { command: 'no shutdown', comment: 'Active l’interface.' },
+                { command: 'ip route 192.168.30.0 255.255.255.0 10.10.20.2', comment: 'Route statique vers le site distant via le routeur voisin.' },
+                { command: 'end', comment: 'Retour au mode privilégié.' },
+                { command: 'show ip interface brief', comment: 'Les deux interfaces doivent être up/up avec leur adresse.' },
+                { command: 'show ip route', comment: 'On voit les réseaux connectés C et la route statique S.' },
+                { command: 'copy running-config startup-config', comment: 'Sauvegarde de la configuration.' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'net-2-3-2',
+          number: 'Mission 2.3.2',
+          ticket: 'Ticket #231',
+          title: 'Autoriser le LAN Compta à sortir vers Internet',
+          company: 'Muller & Associés',
+          service: 'Réseau',
+          priority: 'Haute',
+          duration: '15 min',
+          simulator: 'cisco',
+          ciscoInit: {
+            hostname: 'R1',
+            interfaces: ['Gi0/0', 'Gi0/1'],
+            interfaceConfigs: [
+              { name: 'Gi0/0', mode: 'access' },
+              { name: 'Gi0/1', mode: 'access' },
+            ],
+          },
+          context:
+            "Le LAN Compta (10.10.10.0/24) doit sortir vers Internet via Gi0/1 (WAN). Créez une ACL standard autorisant ce réseau, marquez Gi0/0 en inside et Gi0/1 en outside, activez le NAT avec surcharge (PAT), vérifiez la configuration puis sauvegardez.",
+          quickCommands: [
+            'enable',
+            'configure terminal',
+            'access-list 10 permit 10.10.10.0 0.0.0.255',
+            'access-list 10 deny any',
+            'interface Gi0/0',
+            'ip nat inside',
+            'interface Gi0/1',
+            'ip nat outside',
+            'ip nat inside source list 10 interface Gi0/1 overload',
+            'show running-config',
+            'copy running-config startup-config',
+          ],
+          banner: [{ text: 'R1 — interfaces configurées, NAT inactif', tone: 'warn' }],
+          checks: [
+            { id: 'acl-permit', label: 'Créer l’ACL 10 qui autorise 10.10.10.0/24.', patterns: ['^access-list\\s+10\\s+permit\\s+10\\.10\\.10\\.0\\s+0\\.0\\.0\\.255$'] },
+            { id: 'acl-deny', label: 'Ajouter deny any en fin d’ACL 10.', patterns: ['^access-list\\s+10\\s+deny\\s+any$'] },
+            { id: 'nat-inside', label: 'Marquer Gi0/0 en ip nat inside.', state: { type: 'nat-role', iface: 'Gi0/0', role: 'inside' } },
+            { id: 'nat-outside', label: 'Marquer Gi0/1 en ip nat outside.', state: { type: 'nat-role', iface: 'Gi0/1', role: 'outside' } },
+            { id: 'nat-overload', label: 'Activer le NAT avec overload vers Gi0/1.', patterns: ['^ip\\s+nat\\s+inside\\s+source\\s+list\\s+10\\s+interface\\s+(gi0/1|g0/1|gigabitethernet0/1)\\s+overload$'] },
+            { id: 'verif', label: 'Vérifier avec show running-config.', patterns: ['^(show|sh)\\s+run(ning-config)?$'] },
+            { id: 'save', label: 'Sauvegarder la configuration.', state: { type: 'saved' } },
+          ],
+          hints: [
+            'L’ACL standard se crée en configuration globale : access-list 10 permit 10.10.10.0 0.0.0.255, puis deny any.',
+            'Dans interface Gi0/0, tapez ip nat inside. Dans interface Gi0/1, tapez ip nat outside.',
+            'Le NAT se configure en configuration globale : ip nat inside source list 10 interface Gi0/1 overload. Terminez par show running-config et copy running-config startup-config.',
+          ],
+          solution: [
+            {
+              title: 'ACL et NAT commentés',
+              lines: [
+                { command: 'enable', comment: 'Mode privilégié.' },
+                { command: 'configure terminal', comment: 'Mode configuration globale.' },
+                { command: 'access-list 10 permit 10.10.10.0 0.0.0.255', comment: 'Autorise tout le LAN Compta (joker 0.0.0.255).' },
+                { command: 'access-list 10 deny any', comment: 'Refuse explicitement tout le reste de façon lisible.' },
+                { command: 'interface Gi0/0', comment: 'Interface LAN Compta.' },
+                { command: 'ip nat inside', comment: 'Le trafic entrant par Gi0/0 sera traduit.' },
+                { command: 'interface Gi0/1', comment: 'Interface WAN.' },
+                { command: 'ip nat outside', comment: 'Le trafic sortant par Gi0/1 est le côté public du NAT.' },
+                { command: 'exit', comment: 'Retour en configuration globale.' },
+                { command: 'ip nat inside source list 10 interface Gi0/1 overload', comment: 'Traduit les adresses autorisées par l’ACL 10 vers l’IP de Gi0/1 avec partage de ports (PAT).' },
+                { command: 'end', comment: 'Retour au mode privilégié.' },
+                { command: 'show running-config', comment: 'On contrôle l’ACL, les marques inside/outside et la ligne NAT.' },
+                { command: 'copy running-config startup-config', comment: 'Sauvegarde la configuration.' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
